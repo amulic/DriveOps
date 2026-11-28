@@ -99,6 +99,22 @@ namespace DriveOps.Infrastructure.Repositories
             return await _dbSet.CountAsync(t => t.VehicleId == vehicleId);
         }
 
+        public async Task<List<int>> GetCompletedCustomerRatingsByDriverIdAsync(
+            Guid driverId, Guid? excludeTripId = null)
+        {
+            var query = _dbSet
+                .Where(t => t.DriverId == driverId
+                    && t.TripStatus == TripStatus.Completed
+                    && t.CustomerRating != null);
+
+            if (excludeTripId.HasValue)
+                query = query.Where(t => t.Id != excludeTripId.Value);
+
+            return await query
+                .Select(t => t.CustomerRating!.Value)
+                .ToListAsync();
+        }
+
         public async Task<bool> HasActiveTripForDriverAsync(Guid driverId, Guid? excludeTripId = null)
         {
             var query = _dbSet.Where(t => t.DriverId == driverId && IsActiveStatus(t.TripStatus));

@@ -257,7 +257,11 @@ Invoke-RestMethod 'http://localhost:5032/api/trip/estimate' -Method Post -Header
    - **Card** → ostaje `Pending`, nakon commita se izvršava off-session naplata; uspjeh → `Completed`, odbijanje → `Failed` + ledger red (vožnja se **ne** rollbacka).
    - Greška nakon commita (Stripe/publish) → endpoint i dalje vraća `200`.
 7. `POST /api/trip/{id}/rate` kao učesnik → `200`; ocjena 1–5; smjer određuje `isCustomerRating`.
-   - ocjena 0 ili 6 → `400`.
+   - ocjena 0 ili 6 → `400` (`RateTripDtoValidator` se poziva prije upisa).
+   - customer ocjenjuje vozača → `Driver.Rating` se rekalkuliše iz svih završenih
+     `Trips.CustomerRating` za tog vozača; trenutna vožnja se isključuje pa izmjena
+     ocjene ne broji istu ocjenu dvaput.
+   - vozač ocjenjuje kupca → ostaje samo na `Trips.DriverRating`; `Customer.Rating` se ne mijenja.
 
 **Ostale akcije**
 
@@ -330,11 +334,12 @@ fare = round((BaseFare + distanceKm * PerKmRate + durationMinutes * PerMinuteRat
 
 ### 5.2 Recommender (seed primjer)
 
-- Marcus (~0,6 km, 4,90) → score ≈ **0,956**.
-- Sarah (~9 km, 4,85) → score ≈ **0,448**.
+- Marcus (~0,5 km, 4,90, 342 vožnje) → score ≈ **0,95**.
+- Sarah (~8 km, 4,85, 290 vožnji) → score ≈ **0,65**.
 - David (offline), Emily (Inactive), James (Suspended) → ne smiju se pojaviti.
-- Provjeriti „Why:“ prikaz u management UI-ju.
-- Fallback: ugasiti sve vozače unutar 10 km → lista i dalje nije prazna (koristi sve dostupne).
+- Provjeriti „Why:“ prikaz u management UI-ju (blizina, rejting, istorija, dostupnost, dispečer).
+- Fallback: primarna lista je stvarno ≤ 10 km; kandidati 10–20 km se dodaju samo kad
+  primarna lista ne popuni `count` i tada nose oznaku `fallback`. Dalji od 20 km se ne vraćaju.
 - `count=0` → clamp na 1; `count=99` → clamp na 20.
 
 ---

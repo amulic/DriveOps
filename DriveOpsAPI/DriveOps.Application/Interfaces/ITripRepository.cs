@@ -15,6 +15,7 @@ namespace DriveOps.Application.Interfaces
         Task<int> CountByCustomerIdAsync(Guid customerId);
         Task<int> CountByDriverIdAsync(Guid driverId);
         Task<int> CountByVehicleIdAsync(Guid vehicleId);
+        Task<List<int>> GetCompletedCustomerRatingsByDriverIdAsync(Guid driverId, Guid? excludeTripId = null);
         Task<bool> HasActiveTripForDriverAsync(Guid driverId, Guid? excludeTripId = null);
         Task<bool> HasActiveTripForVehicleAsync(Guid vehicleId, Guid? excludeTripId = null);
     }

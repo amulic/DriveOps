@@ -26,6 +26,7 @@ namespace DriveOps.Application.Services
         private readonly IPaymentService _paymentService;
         private readonly IFareSettingsProvider _fareSettings;
         private readonly IValidator<CreateTripDto> _createTripValidator;
+        private readonly IValidator<RateTripDto> _rateTripValidator;
         private readonly ILogger<TripService> _logger;
 
         public TripService(
@@ -41,6 +42,7 @@ namespace DriveOps.Application.Services
             IPaymentService paymentService,
             IFareSettingsProvider fareSettings,
             IValidator<CreateTripDto> createTripValidator,
+            IValidator<RateTripDto> rateTripValidator,
             ILogger<TripService> logger)
         {
             _tripRepository = tripRepository;
@@ -55,6 +57,7 @@ namespace DriveOps.Application.Services
             _paymentService = paymentService;
             _fareSettings = fareSettings;
             _createTripValidator = createTripValidator;
+            _rateTripValidator = rateTripValidator;
             _logger = logger;
         }
 
@@ -509,10 +512,18 @@ namespace DriveOps.Application.Services
             if (trip.TripStatus != ModelEnums.TripStatus.Completed)
                 throw new InvalidOperationException("Only completed trips can be rated.");
 
+            await _rateTripValidator.ValidateAndThrowAsync(dto);
+
             if (dto.IsCustomerRating)
             {
                 trip.CustomerRating = dto.Rating;
                 trip.CustomerFeedback = dto.Feedback;
+
+                if (trip.DriverId.HasValue)
+                {
+                    await RecalculateDriverRatingAsync(
+                        trip.DriverId.Value, trip.Id, dto.Rating);
+                }
             }
             else
             {
@@ -526,6 +537,25 @@ namespace DriveOps.Application.Services
 
             var result = await _tripRepository.GetWithDetailsAsync(dto.TripId);
             return result!.ToDto();
+        }
+
+        private async Task RecalculateDriverRatingAsync(Guid driverId, Guid currentTripId, int newRating)
+        {
+            var driver = await _driverRepository.GetByIdAsync(driverId);
+            if (driver == null)
+                return;
+
+            // Exclude the trip being rated so an edited rating replaces the old value
+            // instead of being counted twice.
+            var ratings = await _tripRepository
+                .GetCompletedCustomerRatingsByDriverIdAsync(driverId, currentTripId);
+            ratings.Add(newRating);
+
+            driver.Rating = Math.Round(
+                (decimal)ratings.Average(), 2, MidpointRounding.AwayFromZero);
+            driver.UpdatedAt = DateTime.UtcNow;
+
+            await _driverRepository.UpdateAsync(driver);
         }
 
         public async Task<TripEstimateDto> GetTripEstimateAsync(
