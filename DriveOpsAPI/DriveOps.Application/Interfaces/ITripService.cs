@@ -10,11 +10,13 @@ namespace DriveOps.Application.Interfaces
         Task<PaginatedResult<TripDto>> GetTripsByCustomerAsync(Guid customerId, int page = 1, int pageSize = 20);
         Task<PaginatedResult<TripDto>> GetTripsByDriverAsync(Guid driverId, int page = 1, int pageSize = 20);
         Task<PaginatedResult<TripDto>> GetActiveTripsForDriverAsync(Guid driverId, int page = 1, int pageSize = 20);
+        Task<PaginatedResult<TripDto>> GetOpenTripsAsync(int page = 1, int pageSize = 20);
         Task<TripDto> RequestTripAsync(CreateTripDto dto);
         Task<TripDto> AssignDriverAsync(Guid tripId, Guid driverId, Guid vehicleId);
+        Task<TripDto> ClaimTripAsync(Guid tripId, Guid driverId);
         Task<TripDto> StartTripAsync(Guid tripId);
         Task<TripDto> CompleteTripAsync(Guid tripId, decimal actualDistance);
-        Task<TripDto> CancelTripAsync(Guid tripId, string? reason);
+        Task<TripDto> CancelTripAsync(Guid tripId, string? reason, bool allowInProgress = false);
         Task<TripDto> DeclineTripAsync(Guid tripId, Guid driverId, string? reason);
         Task<TripDto> RateTripAsync(RateTripDto dto);
         Task<TripEstimateDto> GetTripEstimateAsync(decimal pickupLat, decimal pickupLon, decimal dropoffLat, decimal dropoffLon, TripType tripType);

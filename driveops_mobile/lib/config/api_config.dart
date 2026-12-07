@@ -34,12 +34,13 @@ class ApiConfig {
 }
 
 class KeycloakConfig {
-  static String get authority => 'http://$_backendHost:8081/realms/driveops-dev';
-  static const String realm = 'driveops-dev';
+  static String get authority =>
+      'http://$_backendHost:8081/realms/driveops-dev';
   static const String clientId = 'driveops-mobile';
   static String get tokenUrl => '$authority/protocol/openid-connect/token';
   static String get authUrl => '$authority/protocol/openid-connect/auth';
-  static String get endSessionUrl => '$authority/protocol/openid-connect/logout';
+  static String get endSessionUrl =>
+      '$authority/protocol/openid-connect/logout';
 
   /// Custom-scheme redirect registered on the driveops-mobile Keycloak client.
   static const String redirectUri = 'com.driveops.mobile://oauth2redirect';

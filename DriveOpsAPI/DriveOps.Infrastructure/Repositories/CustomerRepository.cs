@@ -9,15 +9,31 @@ namespace DriveOps.Infrastructure.Repositories
     {
         public CustomerRepository(ApplicationDbContext context) : base(context) { }
 
-        public async Task<Customer?> GetByPhoneNumberAsync(string phoneNumber)
-        {
-            return await _dbSet.FirstOrDefaultAsync(c => c.PhoneNumber == phoneNumber);
-        }
-
         public async Task<Customer?> GetByKeycloakIdAsync(Guid keycloakId)
         {
             return await _dbSet
                 .FirstOrDefaultAsync(c => c.KeycloakId == keycloakId);
+        }
+
+        public async Task<Customer?> GetByKeycloakIdAsNoTrackingAsync(Guid keycloakId)
+        {
+            return await _dbSet
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.KeycloakId == keycloakId);
+        }
+
+        public async Task<IEnumerable<Customer>> GetAllCustomersAsync(int page = 1, int pageSize = 50)
+        {
+            return await _dbSet
+                .OrderBy(c => c.Name)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+        }
+
+        public async Task<int> CountAllCustomersAsync()
+        {
+            return await _dbSet.CountAsync();
         }
     }
 }

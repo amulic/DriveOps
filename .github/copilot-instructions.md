@@ -37,7 +37,6 @@ DriveOps (host)  →  DriveOps.API (controllers/DTOs)  →  DriveOps.Application
 - **DriveOps.Application** — Service interfaces and implementations, application-level DTOs, entity↔DTO mappings.
 - **DriveOps.Infrastructure** — `ApplicationDbContext` (EF Core + SQL Server), generic `Repository<T>`, entity-specific repositories, `UnitOfWork`, `OsrmRoutingService`.
 - **DriveOps.Model** — Pure entity classes (`Customer`, `Driver`, `Trip`, `TripRoute`, `User`, `Vehicle`) and enums.
-- **DriveOps.Services** — Utility services (currently `CarService`); not part of the main dependency chain.
 
 ### Infrastructure
 

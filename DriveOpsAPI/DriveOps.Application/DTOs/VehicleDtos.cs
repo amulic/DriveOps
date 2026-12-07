@@ -91,11 +91,6 @@ namespace DriveOps.Application.DTOs
         public string? ResolutionNotes { get; init; }
     }
 
-    public class ResolveVehicleDefectDto
-    {
-        public string? ResolutionNotes { get; set; }
-    }
-
     public class CreateVehicleServiceRecordDto
     {
         public Guid VehicleId { get; set; }

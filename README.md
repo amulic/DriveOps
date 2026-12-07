@@ -26,22 +26,20 @@
 - Docker Desktop
 - .NET 8 SDK
 - Flutter SDK
-- Stripe CLI (`stripe login` jednom)
 - Android SDK + `adb` (za mobile)
-- `DriveOpsAPI/.env` (iz `.env-tajne.zip`, lozinka `fit`)
-- `driveops_mobile/stripe_keys.json` s `pk_test_...`
+- `DriveOpsAPI/.env` (iz `.env-tajne.zip`, lozinka `fit`) — sadrzi `STRIPE_SECRET_KEY`
+  (`rk_test_...`), opcionalni `STRIPE_FALLBACK_SECRET_KEY` (`sk_test_...`) i opcionalni
+  `STRIPE_WEBHOOK_SECRET`
+- Stripe CLI je **opcionalan** (samo za webhook reconciliation / `stripe listen`)
 
 ### 2.2 Pokretanje cijelog sandboxa
 
 ```powershell
-# prvi put na računalu
-pwsh scripts/start-sandbox.ps1 -StripeSecretKey sk_test_...
-
-# kasnije
+# ključevi se čitaju iz DriveOpsAPI/.env — nije potreban poseban argument
 pwsh scripts/start-sandbox.ps1
 ```
 
-Skripta redom diže: Docker infra → čeka Keycloak realm → pokreće `stripe listen` i hvata `whsec_` → API → Realtime → `adb reverse` → mobile + desktop.
+Skripta redom diže: Docker infra → čeka Keycloak realm → pokušava `stripe listen` (opcionalno; hvata `whsec_` ako je CLI dostupan) → API → Realtime → `adb reverse` → mobile + desktop.
 
 ### 2.3 Ručno pokretanje (ako ne koristite skriptu)
 
@@ -56,7 +54,9 @@ cd ..\driveops_management
 flutter run -d windows
 
 cd ..\driveops_mobile
-flutter run --dart-define-from-file=stripe_keys.json --dart-define=API_HOST=localhost
+flutter run --dart-define=API_HOST=localhost
+# pk_test_... publishable key je ugrađen po defaultu;
+# --dart-define=STRIPE_PUBLISHABLE_KEY=... koristite samo za rotaciju
 ```
 
 ### 2.4 Adrese za provjeru
@@ -501,6 +501,6 @@ Trenutno postoji samo smoke test u `driveops_management/test/widget_test.dart` (
 | Login ne radi odmah nakon `up` | Keycloak još importa realm (~30 s); čekajte `/realms/driveops-dev` |
 | `403` na role endpointu | token bez `realm_access` (npr. `admin-cli`) |
 | Mobile ne vidi API | fizički uređaj: `adb reverse` (8081/5032/5033); emulator: `10.0.2.2` |
-| Stripe webhook ne radi | `stripe listen` nije pokrenut ili `whsec_` nije upisan prije starta API-ja |
+| Stripe webhook ne radi | webhook je opcionalan; za async reconciliation pokrenite `stripe listen` i postavite `STRIPE_WEBHOOK_SECRET` prije starta API-ja |
 | Prazni podaci | `docker compose down -v` pa ponovno `up` (seed se ne izvršava ako podaci postoje) |
 | Defect/notification lista prazna | event nije prošao kroz RabbitMQ; provjerite UI i logove Realtimea |

@@ -54,11 +54,18 @@ namespace DriveOps.Infrastructure.DependencyInjection
             return services;
         }
 
-        public static IServiceCollection AddPayments(this IServiceCollection services, string? stripeSecretKey)
+        public static IServiceCollection AddPayments(
+            this IServiceCollection services,
+            string? stripeSecretKey,
+            string? stripeFallbackSecretKey = null)
         {
+            // The gateway is a singleton but creates its StripeClient lazily, so
+            // a missing/non-writable key never breaks non-payment endpoints
+            // (notably trip estimation).
             services.AddSingleton<IPaymentGateway>(sp =>
                 new StripePaymentGateway(
                     stripeSecretKey ?? "",
+                    stripeFallbackSecretKey,
                     sp.GetRequiredService<ILogger<StripePaymentGateway>>()));
             return services;
         }

@@ -5,16 +5,15 @@
 .DESCRIPTION
     End-to-end, idempotent startup for local testing on any dev machine:
 
-      1. Prereq check (docker, dotnet, flutter, stripe CLI, adb)
-      2. Sandbox guard (only pk_test_/sk_test_ keys are accepted)
-      3. Stripe secret key -> .NET user-secrets (one-time per machine, then reused)
+      1. Prereq check (docker, dotnet, flutter, adb; stripe CLI optional)
+      2. Sandbox guard (only pk_test_/sk_test_/rk_test_ TEST keys are accepted)
+      3. Stripe keys read from DriveOpsAPI/.env (optional fallback + webhook)
       4. docker compose up -d (MySQL, Keycloak, RabbitMQ, Adminer)
-      5. stripe listen spawned in its own window; the printed whsec_... is
-         captured from its log and pushed into user-secrets BEFORE the API starts
-         (PaymentServiceOptions.WebhookSecret is read once at API startup)
+      5. stripe listen spawned in its own window when available; a printed whsec_...
+         is captured from its log (optional - charges confirm synchronously)
       6. DriveOpsAPI (:5032) + DriveOpsRealtime (:5033) started in separate windows
       7. adb reverse tunnels (8081/5032/5033) for a physical Android device
-      8. flutter run for the mobile app (--dart-define-from-file=stripe_keys.json)
+      8. flutter run for the mobile app (API_HOST=localhost; pk key compiled in)
          and optionally the management desktop app
 
     Everything Stripe is TEST mode. Use the sandbox cards:
@@ -22,15 +21,15 @@
       4000 0027 6000 3184  3DS
       4000 0000 0000 9995  decline -> exercises the in-app retry flow
 
-    First run on a fresh machine:
-      pwsh scripts/start-sandbox.ps1 -StripeSecretKey sk_test_...
-    (also run `stripe login` once beforehand if the CLI isn't authenticated yet)
+    Stripe keys are read from DriveOpsAPI/.env (STRIPE_SECRET_KEY, optional
+    STRIPE_FALLBACK_SECRET_KEY / STRIPE_WEBHOOK_SECRET). No key argument is
+    needed on a normal run. `stripe listen` is attempted when the CLI is
+    available but webhooks are optional (charges are confirmed synchronously).
 
-    Later runs:  pwsh scripts/start-sandbox.ps1
+    Run:  pwsh scripts/start-sandbox.ps1
 
 .PARAMETER StripeSecretKey
-    sk_test_... for the sandbox account. Persisted to .NET user-secrets on first
-    run; optional afterwards.
+    Optional override (sk_test_... or rk_test_...). Overrides .env for this run.
 
 .PARAMETER PhoneSerial
     adb serial of the Android device. Required only when multiple devices are
@@ -40,9 +39,9 @@
     Don't launch the mobile / desktop Flutter app.
 
 .EXAMPLE
-    pwsh scripts/start-sandbox.ps1 -StripeSecretKey sk_test_abc123
-.EXAMPLE
     pwsh scripts/start-sandbox.ps1
+.EXAMPLE
+    pwsh scripts/start-sandbox.ps1 -StripeSecretKey rk_test_abc123
 .EXAMPLE
     pwsh scripts/start-sandbox.ps1 -PhoneSerial 5tmvxsp7kzpborqs -SkipDesktop
 #>
@@ -109,39 +108,55 @@ function Wait-ContainerHealthy([string]$Name, [int]$TimeoutSec = 180) {
 
 # ---------- 1. Prereqs ----------
 Write-Step 'Checking prerequisites'
-foreach ($cmd in 'docker', 'dotnet', 'flutter', 'stripe') {
+foreach ($cmd in 'docker', 'dotnet', 'flutter') {
     if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
-        throw "'$cmd' not found on PATH. Install it first (stripe CLI: winget install Stripe.StripeCLI)."
+        throw "'$cmd' not found on PATH. Install it first."
     }
+}
+if (-not (Get-Command stripe -ErrorAction SilentlyContinue)) {
+    Write-Warning 'Stripe CLI not found - webhook reconciliation will be disabled (optional).'
 }
 $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 if (-not (Test-Path $adb)) { $adb = 'adb' }
-Write-Host '  docker / dotnet / flutter / stripe / adb OK' -ForegroundColor DarkGray
+Write-Host '  docker / dotnet / flutter / adb OK' -ForegroundColor DarkGray
 
 # ---------- 2. Sandbox guard ----------
 $envFile = Join-Path $root 'DriveOpsAPI\.env'
 if (-not (Test-Path $envFile)) {
     throw "DriveOpsAPI/.env is missing. Extract .env-tajne.zip (password: fit) into DriveOpsAPI/ before starting the sandbox."
 }
-if (-not (Test-Path $keysFile)) {
-    throw "$keysFile missing. Create it with: { `"STRIPE_PUBLISHABLE_KEY`": `"pk_test_...`" }"
-}
-$pubKey = (Get-Content $keysFile -Raw | ConvertFrom-Json).STRIPE_PUBLISHABLE_KEY
-if ($pubKey -notmatch '^pk_test_') { throw "stripe_keys.json must hold a TEST publishable key (pk_test_...). Live keys are refused." }
-if ($StripeSecretKey -and $StripeSecretKey -notmatch '^sk_test_') { throw 'Only TEST secret keys (sk_test_...) are accepted in the sandbox launcher.' }
 
-# ---------- 3. Stripe secret key -> user-secrets (one-time per machine) ----------
-Write-Step 'Stripe secret key'
+# The mobile app compiles in its pk_test_ publishable key by default; the file
+# is now optional and only used when someone wants to override it.
+if (Test-Path $keysFile) {
+    $pubKey = (Get-Content $keysFile -Raw | ConvertFrom-Json).STRIPE_PUBLISHABLE_KEY
+    if ($pubKey -notmatch '^pk_test_') { throw "stripe_keys.json must hold a TEST publishable key (pk_test_...). Live keys are refused." }
+}
+if ($StripeSecretKey -and $StripeSecretKey -notmatch '^(sk|rk)_test_') {
+    throw 'Only TEST secret/restricted keys (sk_test_... or rk_test_...) are accepted in the sandbox launcher.'
+}
+
+# ---------- 3. Stripe keys from .env (no user-secrets / argument required) ----------
+Write-Step 'Stripe keys (.env)'
+$envStripeKey = $null
+$envStripeFallback = $null
+foreach ($line in Get-Content $envFile) {
+    if ($line -match '^\s*STRIPE_SECRET_KEY\s*=\s*(.*)$') { $envStripeKey = $Matches[1].Trim().Trim('"').Trim("'") }
+    elseif ($line -match '^\s*STRIPE_FALLBACK_SECRET_KEY\s*=\s*(.*)$') { $envStripeFallback = $Matches[1].Trim().Trim('"').Trim("'") }
+}
+
 if ($StripeSecretKey) {
-    dotnet user-secrets set 'Stripe:SecretKey' $StripeSecretKey --project $apiProject | Out-Null
-    Write-Host '  saved to .NET user-secrets' -ForegroundColor DarkGray
+    $env:Stripe__SecretKey = $StripeSecretKey
+    Write-Host '  using -StripeSecretKey override for this run' -ForegroundColor DarkGray
+} elseif ($envStripeKey) {
+    $env:Stripe__SecretKey = $envStripeKey
+    Write-Host "  STRIPE_SECRET_KEY loaded ($($envStripeKey.Substring(0,8))...)" -ForegroundColor DarkGray
 } else {
-    $existing = dotnet user-secrets list --project $apiProject 2>$null |
-        Where-Object { $_ -match '^Stripe:SecretKey\s*=\s*\S+' }
-    if (-not $existing) {
-        throw "No Stripe:SecretKey in user-secrets. Re-run once with: -StripeSecretKey sk_test_..."
-    }
-    Write-Host '  already in .NET user-secrets' -ForegroundColor DarkGray
+    Write-Warning 'No STRIPE_SECRET_KEY in DriveOpsAPI/.env. Estimate/request work, but card payments will fail until a key is set.'
+}
+if ($envStripeFallback) {
+    $env:Stripe__FallbackSecretKey = $envStripeFallback
+    Write-Host '  STRIPE_FALLBACK_SECRET_KEY loaded' -ForegroundColor DarkGray
 }
 
 # ---------- 4. No stale backends (an old API would hold an outdated whsec) ----------
@@ -169,34 +184,41 @@ try {
     throw "Keycloak did not finish importing the driveops-dev realm. Check 'docker logs keycloak'. $_"
 }
 
-# ---------- 6. Stripe listen + auto whsec ----------
-Write-Step 'Starting stripe listen (capturing webhook secret)'
-Get-Process stripe -ErrorAction SilentlyContinue | Stop-Process -Force
-New-Item -ItemType Directory -Force -Path $sandboxDir | Out-Null
-if (Test-Path $stripeLog) { Remove-Item $stripeLog -Force }
+# ---------- 6. Stripe listen (optional webhook reconciliation) ----------
+Write-Step 'Starting stripe listen (optional webhook secret)'
+$stripeCmd = Get-Command stripe -ErrorAction SilentlyContinue
+if ($stripeCmd) {
+    Get-Process stripe -ErrorAction SilentlyContinue | Stop-Process -Force
+    New-Item -ItemType Directory -Force -Path $sandboxDir | Out-Null
+    if (Test-Path $stripeLog) { Remove-Item $stripeLog -Force }
 
-Start-Process pwsh -ArgumentList @(
-    '-NoExit', '-Command',
-    "stripe listen --events `"payment_intent.succeeded,payment_intent.payment_failed`" --forward-to localhost:5032/api/payment/webhook 2>&1 | Tee-Object -FilePath `"$stripeLog`""
-) | Out-Null
+    Start-Process pwsh -ArgumentList @(
+        '-NoExit', '-Command',
+        "stripe listen --events `"payment_intent.succeeded,payment_intent.payment_failed`" --forward-to localhost:5032/api/payment/webhook 2>&1 | Tee-Object -FilePath `"$stripeLog`""
+    ) | Out-Null
 
-$whsec = $null
-$sw = [Diagnostics.Stopwatch]::StartNew()
-while ($sw.Elapsed.TotalSeconds -lt 30 -and -not $whsec) {
-    Start-Sleep -Milliseconds 500
-    if (Test-Path $stripeLog) {
-        $log = Get-Content $stripeLog -Raw
-        if ($log -match '(whsec_[A-Za-z0-9]+)') { $whsec = $Matches[1] }
-        elseif ($log -match 'stripe login|not authenticated|Invalid API key') {
-            throw 'stripe CLI is not authenticated. Run "stripe login" once, then re-run this script.'
+    $whsec = $null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt 20 -and -not $whsec) {
+        Start-Sleep -Milliseconds 500
+        if (Test-Path $stripeLog) {
+            $log = Get-Content $stripeLog -Raw
+            if ($log -match '(whsec_[A-Za-z0-9]+)') { $whsec = $Matches[1] }
+            elseif ($log -match 'stripe login|not authenticated|Invalid API key') { break }
         }
     }
+    if ($whsec) {
+        # Used by the API child process only; no user-secrets write needed.
+        $env:Stripe__WebhookSecret = $whsec
+        Write-Host "  webhook secret captured ($($whsec.Substring(0,12))...)" -ForegroundColor DarkGray
+    } else {
+        Write-Warning 'No webhook secret captured. Charges still work; only async webhook reconciliation is disabled.'
+    }
+} else {
+    Write-Warning 'Stripe CLI not found. Charges still work; webhook reconciliation is disabled. Install it only if you need webhooks.'
 }
-if (-not $whsec) { throw "No whsec_... appeared in $stripeLog within 30s. Check the stripe listen window." }
-dotnet user-secrets set 'Stripe:WebhookSecret' $whsec --project $apiProject | Out-Null
-Write-Host "  webhook secret captured and saved ($($whsec.Substring(0,12))...)" -ForegroundColor DarkGray
 
-# ---------- 7. Backends (AFTER the whsec is in user-secrets) ----------
+# ---------- 7. Backends ----------
 # Sequential on purpose: both projects transitively build DriveOps.RealTime.Contracts
 # into the same obj/ folder; launching them concurrently races on that DLL (CS2012 file lock).
 Write-Step 'Starting DriveOpsAPI (:5032)'
@@ -225,9 +247,12 @@ if ($deviceLines.Count -eq 0) {
 # ---------- 9. Flutter apps ----------
 if (-not $SkipMobile -and $deviceLines.Count -gt 0) {
     Write-Step "Launching mobile app on $PhoneSerial"
+    # The pk_test_ publishable key is compiled in; only pass the optional
+    # override file when it exists.
+    $stripeDefine = if (Test-Path $keysFile) { '--dart-define-from-file=stripe_keys.json ' } else { '' }
     Start-Process pwsh -ArgumentList @(
         '-NoExit', '-Command',
-        "Set-Location `"$mobileDir`"; flutter run --dart-define-from-file=stripe_keys.json --dart-define=API_HOST=localhost -d $PhoneSerial"
+        "Set-Location `"$mobileDir`"; flutter run $stripeDefine--dart-define=API_HOST=localhost -d $PhoneSerial"
     ) | Out-Null
 }
 if (-not $SkipDesktop) {
@@ -252,7 +277,7 @@ Seed logins (password = username):
 Stripe TEST cards:
   4242 4242 4242 4242   success
   4000 0027 6000 3184   3DS
-  4000 0000 0000 9995   decline -> retry flow (needs the webhook, which is live)
+  4000 0000 0000 9995   decline -> retry flow (webhook optional; see log path below)
 
 Webhook log: $stripeLog
 Stop: close the spawned windows, then 'docker compose -f "$composeFile" down'.

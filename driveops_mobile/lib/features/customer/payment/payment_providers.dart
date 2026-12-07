@@ -11,7 +11,9 @@ import 'package:driveops_mobile/shared/models/saved_card.dart';
 import 'package:driveops_mobile/shared/providers/repository_providers.dart';
 
 /// The customer's cards saved at Stripe (`GET /api/payment/methods`).
-final savedCardsProvider = FutureProvider.autoDispose<List<SavedCard>>((ref) async {
+final savedCardsProvider = FutureProvider.autoDispose<List<SavedCard>>((
+  ref,
+) async {
   final api = ref.watch(paymentApiServiceProvider);
   return api.getSavedCards();
 });
@@ -27,11 +29,12 @@ class PaymentActions {
   /// Returns true when a card was saved; false when the user cancelled.
   Future<bool> addCard() async {
     // Fail fast with an actionable error instead of the cryptic plugin failure
-    // when the app was launched without --dart-define-from-file=stripe_keys.json.
+    // when the build has no publishable key at all.
     if (!StripeConfig.isConfigured) {
       throw const StripeConfigException(
-          'Stripe publishable key missing. Run with '
-          '--dart-define-from-file=stripe_keys.json (or scripts/start-sandbox.ps1).');
+        'Stripe publishable key missing from this build. Rebuild with a '
+        'pk_test_... publishable key.',
+      );
     }
 
     final api = _ref.read(paymentApiServiceProvider);
@@ -98,8 +101,9 @@ class PaymentActions {
   }
 }
 
-final paymentActionsProvider =
-    Provider<PaymentActions>((ref) => PaymentActions(ref));
+final paymentActionsProvider = Provider<PaymentActions>(
+  (ref) => PaymentActions(ref),
+);
 
 /// Maps a payment failure to a user-friendly message, or null when it was
 /// just the user cancelling the sheet (not an error worth a snackbar).
@@ -112,9 +116,7 @@ String? paymentErrorMessage(Object error, [StackTrace? stackTrace]) {
     // Thrown when Stripe.publishableKey was never set — the app was launched
     // without --dart-define-from-file=stripe_keys.json (see main.dart).
     return "Payments aren't configured in this build (missing Stripe "
-        'publishable key). Run the app with '
-        '--dart-define-from-file=stripe_keys.json or via '
-        'scripts/start-sandbox.ps1.';
+        'publishable key). Rebuild with a pk_test_... key.';
   }
   if (error is MissingPluginException) {
     // The stripe plugin isn't registered in the running build — happens after
@@ -136,8 +138,9 @@ String? paymentErrorMessage(Object error, [StackTrace? stackTrace]) {
       return 'Could not reach the server. Check your connection and try again.';
     }
     final data = response.data;
-    final serverMessage =
-        data is Map<String, dynamic> ? data['message'] as String? : null;
+    final serverMessage = data is Map<String, dynamic>
+        ? data['message'] as String?
+        : null;
     if (serverMessage != null && serverMessage.isNotEmpty) {
       return serverMessage;
     }

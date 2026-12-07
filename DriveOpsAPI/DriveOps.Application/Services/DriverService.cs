@@ -2,6 +2,7 @@ using DriveOps.Application.DTOs;
 using DriveOps.Application.Exceptions;
 using DriveOps.Application.Interfaces;
 using DriveOps.Application.Mappings;
+using DriveOps.Model.Entity;
 using DriveOps.Model.Enums;
 using DriveOps.RealTime.Contracts.Events;
 using FluentValidation;
@@ -11,6 +12,7 @@ namespace DriveOps.Application.Services
     public class DriverService : IDriverService
     {
         private readonly IDriverRepository _driverRepository;
+        private readonly ITripRouteRepository _tripRouteRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IEventPublisher _eventPublisher;
         private readonly IKeycloakAdminService _keycloakAdminService;
@@ -18,9 +20,10 @@ namespace DriveOps.Application.Services
         private readonly IValidator<OnboardDriverDto> _onboardDriverValidator;
         private readonly IValidator<UpdateOwnDriverProfileDto> _ownProfileValidator;
 
-        public DriverService(IDriverRepository driverRepository, IUnitOfWork unitOfWork, IEventPublisher eventPublisher, IKeycloakAdminService keycloakAdminService, IValidator<CreateDriverDto> createDriverValidator, IValidator<OnboardDriverDto> onboardDriverValidator, IValidator<UpdateOwnDriverProfileDto> ownProfileValidator)
+        public DriverService(IDriverRepository driverRepository, ITripRouteRepository tripRouteRepository, IUnitOfWork unitOfWork, IEventPublisher eventPublisher, IKeycloakAdminService keycloakAdminService, IValidator<CreateDriverDto> createDriverValidator, IValidator<OnboardDriverDto> onboardDriverValidator, IValidator<UpdateOwnDriverProfileDto> ownProfileValidator)
         {
             _driverRepository = driverRepository;
+            _tripRouteRepository = tripRouteRepository;
             _unitOfWork = unitOfWork;
             _eventPublisher = eventPublisher;
             _keycloakAdminService = keycloakAdminService;
@@ -233,6 +236,12 @@ namespace DriveOps.Application.Services
 
         public async Task UpdateDriverLocationAsync(UpdateDriverLocationDto dto)
         {
+            // This path is also fed by the RabbitMQ consumer (not only the
+            // validated controller endpoint), so enforce coordinate bounds here.
+            if (dto.Latitude is < -90m or > 90m || dto.Longitude is < -180m or > 180m)
+                throw new ArgumentException(
+                    $"Invalid coordinates ({dto.Latitude}, {dto.Longitude}).");
+
             var driver = await _driverRepository.GetByIdWithTripsAsync(dto.DriverId)
                 ?? throw new KeyNotFoundException($"Driver {dto.DriverId} not found.");
 
@@ -240,21 +249,38 @@ namespace DriveOps.Application.Services
             driver.CurrentLongitude = dto.Longitude;
             driver.LastLocationUpdate = DateTime.UtcNow;
 
-            await _driverRepository.UpdateAsync(driver);
-            await _unitOfWork.SaveChangesAsync();
-
             // Include assigned/en-route trips so the customer sees the driver
             // approaching, not just the in-progress leg.
-            var activeTripId = driver.Trips
+            var activeTrip = driver.Trips
                 ?.FirstOrDefault(t => t.TripStatus == TripStatus.InProgress
                     || t.TripStatus == TripStatus.Assigned
-                    || t.TripStatus == TripStatus.DriverEnRoute)
-                ?.Id;
+                    || t.TripStatus == TripStatus.DriverEnRoute);
+
+            // Record the actually driven path while the ride is in progress.
+            // Only the in-progress leg is recorded (the approach to pickup is not
+            // part of the charged trip, matching the client distance tracker).
+            if (activeTrip?.TripStatus == TripStatus.InProgress)
+            {
+                await _tripRouteRepository.AddBatchAsync(new[]
+                {
+                    new TripRoute
+                    {
+                        Id = Guid.NewGuid(),
+                        TripId = activeTrip.Id,
+                        Latitude = dto.Latitude,
+                        Longitude = dto.Longitude,
+                        Timestamp = DateTime.UtcNow
+                    }
+                });
+            }
+
+            await _driverRepository.UpdateAsync(driver);
+            await _unitOfWork.SaveChangesAsync();
 
             await _eventPublisher.PublishAsync("driveops.location", "driver.location",
                 new DriverLocationUpdatedEvent(
                     dto.DriverId, dto.Latitude, dto.Longitude,
-                    DateTime.UtcNow, activeTripId));
+                    DateTime.UtcNow, activeTrip?.Id));
         }
 
         public async Task SetDriverOnlineStatusAsync(Guid driverId, bool isOnline)

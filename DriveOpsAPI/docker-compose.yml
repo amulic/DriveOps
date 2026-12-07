@@ -91,10 +91,14 @@ services:
       Keycloak__AdminClientSecret: ${DRIVEOPS_BACKEND_CLIENT_SECRET}
       Keycloak__ValidIssuers__0: http://localhost:8081/realms/driveops-dev
       Keycloak__ValidIssuers__1: http://keycloak:8080/realms/driveops-dev
+      # Mobile emulator loopback alias + explicit IPv4 loopback.
+      Keycloak__ValidIssuers__2: http://10.0.2.2:8081/realms/driveops-dev
+      Keycloak__ValidIssuers__3: http://127.0.0.1:8081/realms/driveops-dev
       RabbitMQ__HostName: rabbitmq
       RabbitMQ__UserName: guest
       RabbitMQ__Password: ${RABBITMQ_PASSWORD}
       Stripe__SecretKey: ${STRIPE_SECRET_KEY}
+      Stripe__FallbackSecretKey: ${STRIPE_FALLBACK_SECRET_KEY}
       Stripe__WebhookSecret: ${STRIPE_WEBHOOK_SECRET}
     ports:
       - "5032:8080"
@@ -120,6 +124,9 @@ services:
       Keycloak__Authority: http://keycloak:8080/realms/driveops-dev
       Keycloak__ValidIssuers__0: http://localhost:8081/realms/driveops-dev
       Keycloak__ValidIssuers__1: http://keycloak:8080/realms/driveops-dev
+      # Mobile emulator loopback alias + explicit IPv4 loopback.
+      Keycloak__ValidIssuers__2: http://10.0.2.2:8081/realms/driveops-dev
+      Keycloak__ValidIssuers__3: http://127.0.0.1:8081/realms/driveops-dev
       RabbitMQ__HostName: rabbitmq
       RabbitMQ__UserName: guest
       RabbitMQ__Password: ${RABBITMQ_PASSWORD}

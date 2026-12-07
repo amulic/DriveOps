@@ -5,7 +5,7 @@ enum VehicleStatus {
   retired;
 
   static VehicleStatus fromInt(int value) {
-    if (value >= 0 && value < values.length) {
+    if (value >= 1 && value <= values.length) {
       return values[value - 1];
     }
     return available;

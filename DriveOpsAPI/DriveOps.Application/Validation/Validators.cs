@@ -26,6 +26,10 @@ public class CreateTripDtoValidator : AbstractValidator<CreateTripDto>
             .NotEmpty().MaximumLength(500);
         RuleFor(x => x.SpecialInstructions)
             .MaximumLength(500).When(x => x.SpecialInstructions != null);
+        RuleFor(x => x.ScheduledAt)
+            .Must(d => d!.Value > DateTime.UtcNow)
+            .WithMessage("A scheduled pickup must be in the future.")
+            .When(x => x.ScheduledAt.HasValue);
     }
 }
 

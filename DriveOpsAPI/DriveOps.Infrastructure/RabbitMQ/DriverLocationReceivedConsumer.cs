@@ -95,6 +95,12 @@ public class DriverLocationReceivedConsumer : BackgroundService
                 _logger.LogWarning("Dropping location update for unknown driver: {Message}", ex.Message);
                 await _channel.BasicAckAsync(ea.DeliveryTag, false);
             }
+            catch (ArgumentException ex)
+            {
+                // Malformed coordinates can never succeed on retry — drop them.
+                _logger.LogWarning("Dropping location update with invalid coordinates: {Message}", ex.Message);
+                await _channel.BasicAckAsync(ea.DeliveryTag, false);
+            }
             catch (Exception ex)
             {
                 // Transient failure — dead-letter (requeue: false) like TripEventConsumer;

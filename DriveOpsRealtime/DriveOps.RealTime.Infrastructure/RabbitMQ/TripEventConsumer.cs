@@ -197,6 +197,10 @@ public class TripEventConsumer : BackgroundService
 
                         await PersistAsync("TripDeclined", "Driver declined",
                             "The driver declined your trip request. Please try again.", declined.TripId, declined.CustomerKeycloakId);
+
+                        // The declined trip is terminal for this assignment — close the
+                        // trip conversation so it accepts no new messages. History is kept.
+                        await chat.CloseConversationByTripIdAsync(declined.TripId);
                         break;
                 }
 

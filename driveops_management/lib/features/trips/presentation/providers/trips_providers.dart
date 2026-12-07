@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driveops_management/shared/models/trip.dart';
 import 'package:driveops_management/shared/models/driver.dart';
+import 'package:driveops_management/shared/models/customer.dart';
 import 'package:driveops_management/shared/models/route_point.dart';
 import 'package:driveops_management/shared/models/recommended_driver.dart';
 import 'package:driveops_management/shared/dtos/requests/trip_requests.dart';
 import 'package:driveops_management/shared/providers/repository_providers.dart';
+import 'package:driveops_management/services/customer_api_service.dart';
 import 'package:driveops_management/services/trip_api_service.dart';
 
 final tripsAsyncProvider = FutureProvider<List<Trip>>((ref) async {
@@ -15,6 +17,11 @@ final tripsAsyncProvider = FutureProvider<List<Trip>>((ref) async {
 final tripsDriversAsyncProvider = FutureProvider<List<Driver>>((ref) async {
   final repo = ref.watch(driverRepositoryProvider);
   return repo.getAllDrivers();
+});
+
+/// Customers a dispatcher can book a trip for.
+final customersAsyncProvider = FutureProvider<List<Customer>>((ref) async {
+  return ref.watch(customerApiServiceProvider).getAllCustomers();
 });
 
 final driversMapProvider = Provider<AsyncValue<Map<String, Driver>>>((ref) {
@@ -92,12 +99,25 @@ final selectedTripProvider = Provider<Trip?>((ref) {
   return tripsAsync.value?.where((t) => t.id == id).firstOrNull;
 });
 
+/// Route geometry plus its source, so the details panel can tell the actually
+/// recorded driver path apart from the planned OSRM route.
+class TripRoutePointsState {
+  final List<RoutePoint> points;
+  final bool isRecorded;
+
+  const TripRoutePointsState({
+    this.points = const [],
+    this.isRecorded = false,
+  });
+}
+
 /// Route points for the selected trip: recorded breadcrumbs for
 /// in-progress/completed trips, OSRM planned geometry otherwise, with a
 /// straight pickup→dropoff line as the final fallback.
-final tripRoutePointsProvider = FutureProvider<List<RoutePoint>>((ref) async {
+final tripRoutePointsProvider =
+    FutureProvider<TripRoutePointsState>((ref) async {
   final trip = ref.watch(selectedTripProvider);
-  if (trip == null) return [];
+  if (trip == null) return const TripRoutePointsState();
 
   final repo = ref.watch(tripRepositoryProvider);
 
@@ -105,7 +125,9 @@ final tripRoutePointsProvider = FutureProvider<List<RoutePoint>>((ref) async {
   if (trip.tripStatus == TripStatus.inProgress ||
       trip.tripStatus == TripStatus.completed) {
     recorded = await repo.getTripRoute(trip.id);
-    if (recorded.length >= 2) return recorded;
+    if (recorded.length >= 2) {
+      return TripRoutePointsState(points: recorded, isRecorded: true);
+    }
   }
 
   List<RoutePoint> planned = [];
@@ -124,20 +146,25 @@ final tripRoutePointsProvider = FutureProvider<List<RoutePoint>>((ref) async {
     // OSRM unavailable — fall through to the straight-line fallback.
   }
 
-  if (planned.length >= 2) return planned;
+  if (planned.length >= 2) {
+    return TripRoutePointsState(points: planned, isRecorded: false);
+  }
 
-  return [
-    RoutePoint(latitude: trip.pickupLatitude, longitude: trip.pickupLongitude),
-    RoutePoint(latitude: trip.dropoffLatitude, longitude: trip.dropoffLongitude),
-  ];
+  return TripRoutePointsState(
+    points: [
+      RoutePoint(latitude: trip.pickupLatitude, longitude: trip.pickupLongitude),
+      RoutePoint(
+          latitude: trip.dropoffLatitude, longitude: trip.dropoffLongitude),
+    ],
+    isRecorded: false,
+  );
 });
 
-/// True when the selected trip can receive a driver assignment.
+/// True when the selected trip can receive a driver assignment. The server
+/// only assigns trips in the Requested state.
 bool _isAssignable(Trip? trip) {
   if (trip == null) return false;
-  return trip.driverId == null &&
-      (trip.tripStatus == TripStatus.requested ||
-          trip.tripStatus == TripStatus.noDriverAvailable);
+  return trip.driverId == null && trip.tripStatus == TripStatus.requested;
 }
 
 /// Ranked driver recommendations for the selected trip; empty when the trip

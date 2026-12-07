@@ -31,8 +31,10 @@ abstract class TripRepository {
   Future<List<Trip>> getTripsByCustomer(String customerId, {bool bypassCache = false});
   Future<List<Trip>> getTripsByDriver(String driverId);
   Future<List<Trip>> getActiveTripsByDriver(String driverId);
+  Future<List<Trip>> getOpenTrips();
   Future<Trip> createTrip(CreateTripRequest request);
   Future<Trip> assignDriver(String tripId, String driverId, String vehicleId);
+  Future<Trip> claimTrip(String tripId);
   Future<Trip> startTrip(String tripId);
   Future<Trip> completeTrip(String tripId, double actualDistanceKm);
   Future<Trip> cancelTrip(String tripId, {String? reason});

@@ -13,6 +13,7 @@ class TripMapView extends StatelessWidget {
   final double dropoffLongitude;
   final List<RoutePoint> routePoints;
   final LatLng? driverPosition;
+  final bool isRecorded;
 
   const TripMapView({
     super.key,
@@ -22,6 +23,7 @@ class TripMapView extends StatelessWidget {
     required this.dropoffLongitude,
     required this.routePoints,
     this.driverPosition,
+    this.isRecorded = false,
   });
 
   @override
@@ -57,7 +59,9 @@ class TripMapView extends StatelessWidget {
           polylines: [
             Polyline(
               points: polylinePoints,
-              color: const Color(0xFF3B82F6),
+              color: isRecorded
+                  ? const Color(0xFF22C55E)
+                  : const Color(0xFF3B82F6),
               strokeWidth: 3,
             ),
           ],

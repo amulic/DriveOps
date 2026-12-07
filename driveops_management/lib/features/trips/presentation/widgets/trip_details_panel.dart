@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:driveops_management/shared/models/trip.dart';
-import 'package:driveops_management/shared/models/route_point.dart';
 import 'package:driveops_management/shared/providers/repository_providers.dart';
 import 'package:driveops_management/features/trips/presentation/providers/trips_providers.dart';
 import 'package:driveops_management/features/trips/presentation/widgets/trip_map_view.dart';
@@ -19,9 +18,7 @@ class TripDetailsPanel extends ConsumerWidget {
   const TripDetailsPanel({super.key, this.width = 440});
 
   bool _isAssignable(Trip trip) {
-    return trip.driverId == null &&
-        (trip.tripStatus == TripStatus.requested ||
-            trip.tripStatus == TripStatus.noDriverAvailable);
+    return trip.driverId == null && trip.tripStatus == TripStatus.requested;
   }
 
   bool _isCancellable(Trip trip) {
@@ -93,7 +90,9 @@ class TripDetailsPanel extends ConsumerWidget {
     final trip = ref.watch(selectedTripProvider);
     if (trip == null) return const SizedBox.shrink();
 
-    final routePointsAsync = ref.watch(tripRoutePointsProvider);
+    final routeStateAsync = ref.watch(tripRoutePointsProvider);
+    final routeState =
+        routeStateAsync.value ?? const TripRoutePointsState();
     final driversMapAsync = ref.watch(driversMapProvider);
 
     LatLng? driverPosition;
@@ -135,10 +134,37 @@ class TripDetailsPanel extends ConsumerWidget {
                         pickupLongitude: trip.pickupLongitude,
                         dropoffLatitude: trip.dropoffLatitude,
                         dropoffLongitude: trip.dropoffLongitude,
-                        routePoints: routePointsAsync.value ?? const <RoutePoint>[],
+                        routePoints: routeState.points,
                         driverPosition: driverPosition,
+                        isRecorded: routeState.isRecorded,
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Icon(
+                        routeState.isRecorded
+                            ? Icons.timeline
+                            : Icons.route_outlined,
+                        size: 13,
+                        color: routeState.isRecorded
+                            ? const Color(0xFF22C55E)
+                            : Colors.white38,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        routeState.isRecorded
+                            ? 'Recorded driver path'
+                            : 'Planned route (no GPS path recorded)',
+                        style: TextStyle(
+                          color: routeState.isRecorded
+                              ? const Color(0xFF22C55E)
+                              : Colors.white38,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   if (_isAssignable(trip)) ...[
@@ -151,6 +177,9 @@ class TripDetailsPanel extends ConsumerWidget {
                   ]),
                   _buildInfoSection('Schedule', [
                     _buildInfoRow('Requested', _formatDateTime(trip.requestedAt)),
+                    if (trip.scheduledAt != null)
+                      _buildInfoRow('Scheduled pickup',
+                          _formatDateTime(trip.scheduledAt!)),
                     if (trip.assignedAt != null)
                       _buildInfoRow('Assigned', _formatDateTime(trip.assignedAt!)),
                     if (trip.pickupTime != null)

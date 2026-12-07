@@ -189,6 +189,11 @@ class ApiTripRepository implements TripRepository {
   }
 
   @override
+  Future<List<Trip>> getOpenTrips() async {
+    return _api.getOpenTrips();
+  }
+
+  @override
   Future<Trip> createTrip(CreateTripRequest request) async {
     final trip = await _api.createTrip(request);
     await _cache.remove(CacheService.tripsAll);
@@ -204,6 +209,13 @@ class ApiTripRepository implements TripRepository {
     );
     await _cache.remove(CacheService.tripsAll);
     await _cache.remove(CacheService.trip(tripId));
+    return trip;
+  }
+
+  @override
+  Future<Trip> claimTrip(String tripId) async {
+    final trip = await _api.claimTrip(tripId);
+    await _invalidateTripCaches(trip);
     return trip;
   }
 

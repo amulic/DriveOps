@@ -11,6 +11,8 @@ namespace DriveOps.Application.Interfaces
         Task<IEnumerable<Trip>> GetActiveTripsByDriverIdAsync(Guid driverId, int page = 1, int pageSize = 20);
         Task<int> CountActiveTripsByDriverIdAsync(Guid driverId);
         Task<IEnumerable<Trip>> GetActiveTripsByCustomerIdAsync(Guid customerId);
+        Task<IEnumerable<Trip>> GetOpenTripsAsync(int page = 1, int pageSize = 20);
+        Task<int> CountOpenTripsAsync();
         Task<Trip?> GetWithDetailsAsync(Guid tripId);
         Task<int> CountByCustomerIdAsync(Guid customerId);
         Task<int> CountByDriverIdAsync(Guid driverId);

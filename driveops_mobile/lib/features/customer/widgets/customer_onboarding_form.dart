@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/shared/dtos/requests/customer_requests.dart';
 import 'package:driveops_mobile/shared/providers/auth_provider.dart';
 import 'package:driveops_mobile/shared/providers/repository_providers.dart';
@@ -29,8 +30,9 @@ class _CustomerOnboardingFormState
     final user = ref.read(currentUserProvider);
     if (user != null) {
       final fullName = '${user.firstName} ${user.lastName}'.trim();
-      _nameController.text =
-          fullName.isNotEmpty ? fullName : (user.username ?? '');
+      _nameController.text = fullName.isNotEmpty
+          ? fullName
+          : (user.username ?? '');
       _emailController.text = user.email;
     }
   }
@@ -59,7 +61,9 @@ class _CustomerOnboardingFormState
 
     try {
       final email = _emailController.text.trim();
-      await ref.read(customerRepositoryProvider).createCustomer(
+      await ref
+          .read(customerRepositoryProvider)
+          .createCustomer(
             CreateCustomerRequest(
               keycloakId: sub,
               name: _nameController.text.trim(),
@@ -68,9 +72,23 @@ class _CustomerOnboardingFormState
             ),
           );
       ref.invalidate(currentCustomerProvider);
-    } catch (e) {
+    } on ApiException catch (e) {
+      // A duplicate profile means it now exists (e.g. a previous attempt
+      // succeeded but the response was lost). Re-fetch instead of erroring.
+      final duplicate =
+          e.statusCode == 409 ||
+          e.message.toLowerCase().contains('already') ||
+          e.message.toLowerCase().contains('exist');
+      if (duplicate) {
+        ref.invalidate(currentCustomerProvider);
+      } else if (mounted) {
+        setState(() => _error = e.message);
+      }
+    } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not save your profile. Please try again. ($e)');
+        setState(
+          () => _error = 'Could not save your profile. Please try again.',
+        );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -128,7 +146,9 @@ class _CustomerOnboardingFormState
                     if (v == null || v.trim().isEmpty) {
                       return 'Phone number is required';
                     }
-                    if (v.trim().length < 7) return 'Enter a valid phone number';
+                    if (v.trim().length < 7) {
+                      return 'Enter a valid phone number';
+                    }
                     return null;
                   },
                 ),
@@ -141,8 +161,9 @@ class _CustomerOnboardingFormState
                   validator: (v) {
                     final email = v?.trim() ?? '';
                     if (email.isEmpty) return null;
-                    if (!RegExp(r'^[\w\.\-]+@[\w\.\-]+\.\w{2,}$')
-                        .hasMatch(email)) {
+                    if (!RegExp(
+                      r'^[\w\.\-]+@[\w\.\-]+\.\w{2,}$',
+                    ).hasMatch(email)) {
                       return 'Enter a valid email address';
                     }
                     return null;
@@ -152,7 +173,10 @@ class _CustomerOnboardingFormState
                   const SizedBox(height: 16),
                   Text(
                     _error!,
-                    style: const TextStyle(color: Color(0xFFEF4444), fontSize: 13),
+                    style: const TextStyle(
+                      color: Color(0xFFEF4444),
+                      fontSize: 13,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 24),
@@ -180,7 +204,9 @@ class _CustomerOnboardingFormState
                         : const Text(
                             'Continue',
                             style: TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w600),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                   ),
                 ),
@@ -206,7 +232,10 @@ class _CustomerOnboardingFormState
         Text(
           label,
           style: const TextStyle(
-              color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
         ),
         const SizedBox(height: 6),
         TextFormField(
@@ -224,8 +253,10 @@ class _CustomerOnboardingFormState
               borderRadius: BorderRadius.circular(8),
               borderSide: BorderSide.none,
             ),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
           ),
         ),
       ],

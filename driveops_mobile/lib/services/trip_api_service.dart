@@ -52,6 +52,21 @@ class TripApiService {
     return items.map((json) => Trip.fromJson(json as Map<String, dynamic>)).toList();
   }
 
+  Future<List<Trip>> getOpenTrips() async {
+    final response = await _api.get(
+      '${ApiConfig.tripEndpoint}/open',
+      queryParameters: {'pageSize': 50},
+    );
+    final data = response.data as Map<String, dynamic>;
+    final items = data['items'] as List<dynamic>;
+    return items.map((json) => Trip.fromJson(json as Map<String, dynamic>)).toList();
+  }
+
+  Future<Trip> claimTrip(String tripId) async {
+    final response = await _api.post('${ApiConfig.tripEndpoint}/$tripId/claim');
+    return Trip.fromJson(response.data as Map<String, dynamic>);
+  }
+
   Future<Trip> createTrip(CreateTripRequest request) async {
     final response = await _api.post(
       ApiConfig.tripEndpoint,

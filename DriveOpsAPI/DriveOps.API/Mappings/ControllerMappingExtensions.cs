@@ -260,7 +260,8 @@ namespace DriveOps.API.Mappings
             DropoffLongitude = request.DropoffLongitude,
             DropoffAddress = request.DropoffAddress,
             PaymentMethod = request.PaymentMethod,
-            SpecialInstructions = request.SpecialInstructions
+            SpecialInstructions = request.SpecialInstructions,
+            ScheduledAt = request.ScheduledAt
         };
 
         public static TripResponse ToResponse(this TripDto dto) => new()
@@ -281,6 +282,7 @@ namespace DriveOps.API.Mappings
             DropoffLongitude = dto.DropoffLongitude,
             DropoffAddress = dto.DropoffAddress,
             RequestedAt = dto.RequestedAt,
+            ScheduledAt = dto.ScheduledAt,
             PickupTime = dto.PickupTime,
             DropoffTime = dto.DropoffTime,
             EstimatedDistance = dto.EstimatedDistance,

@@ -1,4 +1,4 @@
-﻿import 'package:dio/dio.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driveops_mobile/config/api_config.dart';
 import 'package:driveops_mobile/shared/providers/auth_provider.dart';
@@ -10,9 +10,7 @@ final dioProvider = Provider<Dio>((ref) {
       baseUrl: ApiConfig.apiBaseUrl,
       connectTimeout: const Duration(seconds: 30),
       receiveTimeout: const Duration(seconds: 30),
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: {'Content-Type': 'application/json'},
     ),
   );
 
@@ -22,14 +20,21 @@ final dioProvider = Provider<Dio>((ref) {
 });
 
 class _AuthInterceptor extends Interceptor {
+  static const _retriedKey = '_authRetried';
+
   final Ref _ref;
   final Dio _dio;
   final AuthService _authService = AuthService();
 
+  Future<AuthTokens?>? _refreshInFlight;
+
   _AuthInterceptor(this._ref, this._dio);
 
   @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
+  void onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
     final token = await _authService.getAccessToken();
     if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
@@ -39,24 +44,51 @@ class _AuthInterceptor extends Interceptor {
 
   @override
   void onError(DioException error, ErrorInterceptorHandler handler) async {
-    if (error.response?.statusCode == 401) {
-      final refreshed = await _authService.refreshToken();
+    final alreadyRetried = error.requestOptions.extra[_retriedKey] == true;
+
+    // One refresh + one retry only. A second 401 means the session itself is
+    // invalid (expired/revoked token or an issuer the API rejects), so stop
+    // looping and send the user back to login with a clear state.
+    if (error.response?.statusCode == 401 && !alreadyRetried) {
+      final refreshed = await _refreshOnce();
       if (refreshed != null) {
-        final retryResponse = await _retryRequest(error.requestOptions, refreshed.accessToken);
-        return handler.resolve(retryResponse);
+        try {
+          final retryResponse = await _retryRequest(
+            error.requestOptions,
+            refreshed.accessToken,
+          );
+          if (retryResponse.statusCode != 401) {
+            return handler.resolve(retryResponse);
+          }
+        } catch (_) {
+          // Fall through to the forced logout below.
+        }
       }
-      _ref.read(authProvider.notifier).logout();
+
+      await _ref
+          .read(authProvider.notifier)
+          .expireSession(
+            'Your session is no longer valid. Please sign in again.',
+          );
     }
     return handler.next(error);
   }
 
-  Future<Response> _retryRequest(RequestOptions requestOptions, String token) async {
+  Future<AuthTokens?> _refreshOnce() {
+    // Concurrent 401s share one refresh call instead of stampeding Keycloak.
+    return _refreshInFlight ??= _authService.refreshToken().whenComplete(
+      () => _refreshInFlight = null,
+    );
+  }
+
+  Future<Response> _retryRequest(
+    RequestOptions requestOptions,
+    String token,
+  ) async {
     final options = Options(
       method: requestOptions.method,
-      headers: {
-        ...requestOptions.headers,
-        'Authorization': 'Bearer $token',
-      },
+      extra: {...requestOptions.extra, _retriedKey: true},
+      headers: {...requestOptions.headers, 'Authorization': 'Bearer $token'},
     );
     return _dio.request<dynamic>(
       requestOptions.path,

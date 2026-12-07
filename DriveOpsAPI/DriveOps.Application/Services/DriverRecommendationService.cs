@@ -37,8 +37,9 @@ namespace DriveOps.Application.Services
             var trip = await _tripRepository.GetByIdAsync(tripId)
                 ?? throw new KeyNotFoundException($"Trip {tripId} not found.");
 
-            if (trip.TripStatus != ModelEnums.TripStatus.Requested
-                && trip.TripStatus != ModelEnums.TripStatus.NoDriverAvailable)
+            // Assignment (AssignDriverAsync) only accepts Requested trips, so the
+            // recommendation endpoint must not offer drivers for any other state.
+            if (trip.TripStatus != ModelEnums.TripStatus.Requested)
                 throw new InvalidOperationException("Trip is not in an assignable state.");
 
             var nowUtc = DateTime.UtcNow;
