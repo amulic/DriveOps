@@ -5,15 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:driveops_mobile/features/customer/payment/payment_methods_screen.dart';
 import 'package:driveops_mobile/features/customer/payment/payment_providers.dart';
 import 'package:driveops_mobile/features/customer/providers/customer_providers.dart';
+import 'package:driveops_mobile/services/config_api_service.dart';
 import 'package:driveops_mobile/services/geocoding_api_service.dart';
 import 'package:driveops_mobile/shared/dtos/requests/trip_requests.dart';
 import 'package:driveops_mobile/shared/location/current_position_provider.dart';
 import 'package:driveops_mobile/shared/location/location_service.dart';
 import 'package:driveops_mobile/shared/models/trip.dart';
 import 'package:driveops_mobile/shared/providers/repository_providers.dart';
+import 'package:driveops_mobile/shared/utils/money.dart';
 import 'package:driveops_mobile/shared/widgets/map/drive_ops_map.dart';
 import 'package:driveops_mobile/shared/widgets/map/map_markers.dart';
 import 'package:driveops_mobile/shared/widgets/map/route_polyline_layer.dart';
@@ -39,6 +43,7 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
   String? _pickupAddress;
   String? _dropoffAddress;
   PaymentMethod _paymentMethod = PaymentMethod.cash;
+  DateTime? _scheduledAt;
   bool _estimating = false;
   bool _confirming = false;
 
@@ -177,6 +182,33 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
     }
   }
 
+  Future<void> _pickSchedule() async {
+    final now = DateTime.now();
+    final initial = _scheduledAt ?? now.add(const Duration(hours: 1));
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 60)),
+      helpText: 'Select pickup date',
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+      helpText: 'Select pickup time',
+    );
+    if (time == null || !mounted) return;
+
+    final picked =
+        DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (!picked.isAfter(DateTime.now())) {
+      _showSnack('Choose a pickup time in the future.');
+      return;
+    }
+    setState(() => _scheduledAt = picked);
+  }
+
   Future<void> _confirm(LatLng currentPos) async {
     final pin = _dropoffPin;
     if (pin == null || _confirming) return;
@@ -193,6 +225,7 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
       String fmt(LatLng p) =>
           '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}';
 
+      final scheduledFor = _scheduledAt;
       await ref.read(customerTripActionsProvider).requestTrip(CreateTripRequest(
             customerId: customer.id,
             tripType: TripType.standard.toInt(),
@@ -204,9 +237,19 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
             dropoffLongitude: pin.longitude,
             dropoffAddress: _dropoffAddress ?? 'Pin (${fmt(pin)})',
             paymentMethod: _paymentMethod.toInt(),
+            scheduledAt: scheduledFor,
           ));
 
-      if (mounted) context.go('/customer/trip');
+      if (!mounted) return;
+      if (scheduledFor != null) {
+        // A future reservation is not an active trip yet; it appears in history.
+        _showSnack(
+            'Trip scheduled for ${_formatSchedule(scheduledFor)}. '
+            'Find it in your trip history.');
+        context.go('/customer');
+      } else {
+        context.go('/customer/trip');
+      }
     } on StateError catch (e) {
       _showSnack(e.message);
       if (mounted) context.go('/customer/trip');
@@ -219,11 +262,27 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
         ref.invalidate(customerActiveTripProvider);
         ref.invalidate(customerTripsProvider);
       } else if (e.response?.statusCode == 400) {
-        // e.g. the server-side no-saved-card guard for card trips.
+        // Business precondition (e.g. the server-side no-saved-card guard).
         final data = e.response?.data;
         final message =
             data is Map<String, dynamic> ? data['message'] as String? : null;
-        _showSnack(message ?? 'Could not create the trip. Please try again.');
+        final code =
+            data is Map<String, dynamic> ? data['code'] as String? : null;
+        if (code == 'card_required') {
+          _showSnack(
+            message ?? 'Add a card first — Profile → Payment methods.',
+            action: SnackBarAction(
+              label: 'Add card',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const PaymentMethodsScreen(),
+                ),
+              ),
+            ),
+          );
+        } else {
+          _showSnack(message ?? 'Could not create the trip. Please try again.');
+        }
       } else {
         _showSnack('Could not create the trip. Please try again.');
       }
@@ -235,10 +294,18 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
     }
   }
 
-  void _showSnack(String message) {
+  String _formatSchedule(DateTime dateTime) {
+    final local = dateTime.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${local.month}/${local.day} $hour:$minute';
+  }
+
+  void _showSnack(String message, {SnackBarAction? action}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), action: action),
+    );
   }
 
   /// Card trips are charged off-session to a saved card — require one upfront
@@ -441,13 +508,18 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
               confirming: _confirming,
               dropoffAddress: _dropoffAddress,
               paymentMethod: _paymentMethod,
+              scheduledAt: _scheduledAt,
+              currency: ref.watch(currencyCodeProvider),
               onPaymentMethodChanged: _onPaymentMethodChanged,
+              onPickSchedule: _pickSchedule,
+              onClearSchedule: () => setState(() => _scheduledAt = null),
               onConfirm: () => _confirm(position.latLng),
               onClear: () => setState(() {
                 _dropoffPin = null;
                 _estimate = null;
                 _estimating = false;
                 _dropoffAddress = null;
+                _scheduledAt = null;
               }),
             ),
           ),
@@ -462,7 +534,11 @@ class _EstimateCard extends StatelessWidget {
   final bool confirming;
   final String? dropoffAddress;
   final PaymentMethod paymentMethod;
+  final DateTime? scheduledAt;
+  final String currency;
   final ValueChanged<PaymentMethod> onPaymentMethodChanged;
+  final VoidCallback onPickSchedule;
+  final VoidCallback onClearSchedule;
   final VoidCallback onConfirm;
   final VoidCallback onClear;
 
@@ -472,7 +548,11 @@ class _EstimateCard extends StatelessWidget {
     required this.confirming,
     required this.dropoffAddress,
     required this.paymentMethod,
+    required this.scheduledAt,
+    required this.currency,
     required this.onPaymentMethodChanged,
+    required this.onPickSchedule,
+    required this.onClearSchedule,
     required this.onConfirm,
     required this.onClear,
   });
@@ -552,7 +632,7 @@ class _EstimateCard extends StatelessWidget {
                   ),
                   _EstimateValue(
                     label: 'Fare',
-                    value: '\$${estimate!.estimatedFare.toStringAsFixed(2)}',
+                    value: formatMoney(estimate!.estimatedFare, currency),
                   ),
                 ],
               ),
@@ -577,15 +657,34 @@ class _EstimateCard extends StatelessWidget {
                       onSelected: () =>
                           onPaymentMethodChanged(PaymentMethod.creditCard),
                     ),
-                    _PaymentChip(
-                      label: 'Digital wallet',
-                      icon: Icons.account_balance_wallet_outlined,
-                      selected: paymentMethod == PaymentMethod.digitalWallet,
-                      onSelected: () =>
-                          onPaymentMethodChanged(PaymentMethod.digitalWallet),
-                    ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  const Text(
+                    'When',
+                    style: TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
+                  const SizedBox(width: 10),
+                  _PaymentChip(
+                    label: 'Now',
+                    icon: Icons.bolt,
+                    selected: scheduledAt == null,
+                    onSelected: onClearSchedule,
+                  ),
+                  const SizedBox(width: 8),
+                  _PaymentChip(
+                    label: scheduledAt == null
+                        ? 'Schedule'
+                        : DateFormat('MMM d, HH:mm')
+                            .format(scheduledAt!.toLocal()),
+                    icon: Icons.schedule,
+                    selected: scheduledAt != null,
+                    onSelected: onPickSchedule,
+                  ),
+                ],
               ),
               const SizedBox(height: 20),
               SizedBox(
@@ -609,9 +708,11 @@ class _EstimateCard extends StatelessWidget {
                             color: Colors.white,
                           ),
                         )
-                      : const Text(
-                          'Confirm pickup',
-                          style: TextStyle(
+                      : Text(
+                          scheduledAt == null
+                              ? 'Confirm pickup'
+                              : 'Schedule trip',
+                          style: const TextStyle(
                               fontSize: 15, fontWeight: FontWeight.w600),
                         ),
                 ),

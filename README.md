@@ -26,28 +26,29 @@
 - Docker Desktop
 - .NET 8 SDK
 - Flutter SDK
-- Stripe CLI (`stripe login` jednom)
 - Android SDK + `adb` (za mobile)
-- `DriveOpsAPI/.env` (iz `.env-tajne.zip`, lozinka `fit`)
-- `driveops_mobile/stripe_keys.json` s `pk_test_...`
+- `DriveOpsAPI/.env` (iz `.env-tajne.zip`, lozinka `fit`) — sadrzi `STRIPE_SECRET_KEY`
+  (`rk_test_...`), opcionalni `STRIPE_FALLBACK_SECRET_KEY` (`sk_test_...`) i opcionalni
+  `STRIPE_WEBHOOK_SECRET`
+- Stripe CLI je **opcionalan** (samo za webhook reconciliation / `stripe listen`)
 
 ### 2.2 Pokretanje cijelog sandboxa
 
 ```powershell
-# prvi put na računalu
-pwsh scripts/start-sandbox.ps1 -StripeSecretKey sk_test_...
-
-# kasnije
+# ključevi se čitaju iz DriveOpsAPI/.env — nije potreban poseban argument
 pwsh scripts/start-sandbox.ps1
 ```
 
-Skripta redom diže: Docker infra → čeka Keycloak realm → pokreće `stripe listen` i hvata `whsec_` → API → Realtime → `adb reverse` → mobile + desktop.
+Skripta redom diže: Docker infra → čeka Keycloak realm → pokušava `stripe listen` (opcionalno; hvata `whsec_` ako je CLI dostupan) → API → Realtime → `adb reverse` → mobile + desktop.
 
 ### 2.3 Ručno pokretanje (ako ne koristite skriptu)
 
 ```powershell
 cd DriveOpsAPI
-docker compose up -d
+# --build je potreban prvi put i nakon svake promjene API/Realtime koda;
+# bez njega compose koristi postojeće image-e. Keycloak healthcheck sada
+# čeka da se realm "driveops-dev" uveze prije nego krenu api/realtime.
+docker compose up -d --build
 
 dotnet run --project DriveOps/            # :5032
 dotnet run --project ..\DriveOpsRealtime\DriveOpsRealtime/   # :5033
@@ -56,8 +57,32 @@ cd ..\driveops_management
 flutter run -d windows
 
 cd ..\driveops_mobile
-flutter run --dart-define-from-file=stripe_keys.json --dart-define=API_HOST=localhost
+flutter run --dart-define=API_HOST=localhost
+# pk_test_... publishable key je ugrađen po defaultu;
+# --dart-define=STRIPE_PUBLISHABLE_KEY=... koristite samo za rotaciju
 ```
+
+### 2.3.1 Release build (APK / Windows EXE)
+
+```powershell
+cd driveops_management
+flutter build windows --release       # build\windows\x64\runner\Release\
+
+cd ..\driveops_mobile
+# Emulator: bez dart-define → 10.0.2.2 (alias za host loopback).
+flutter build apk --release            # build\app\outputs\flutter-apk\app-release.apk
+
+# Fizički uređaj preko USB: adb reverse + localhost u build.
+adb reverse tcp:8081 tcp:8081
+adb reverse tcp:5032 tcp:5032
+adb reverse tcp:5033 tcp:5033
+flutter build apk --release --dart-define=API_HOST=localhost
+```
+
+> Release APK podrazumijeva `10.0.2.2` i radi na standardnom Android emulatoru.
+> Docker compose prihvaća izdavaoca tokena za `localhost`, `127.0.0.1`,
+> `10.0.2.2:8081` i `keycloak:8080`, pa emulator ne treba dodatnu konfiguraciju.
+> Za fizički uređaj obavezno `--dart-define=API_HOST=localhost` uz `adb reverse`.
 
 ### 2.4 Adrese za provjeru
 
@@ -257,7 +282,11 @@ Invoke-RestMethod 'http://localhost:5032/api/trip/estimate' -Method Post -Header
    - **Card** → ostaje `Pending`, nakon commita se izvršava off-session naplata; uspjeh → `Completed`, odbijanje → `Failed` + ledger red (vožnja se **ne** rollbacka).
    - Greška nakon commita (Stripe/publish) → endpoint i dalje vraća `200`.
 7. `POST /api/trip/{id}/rate` kao učesnik → `200`; ocjena 1–5; smjer određuje `isCustomerRating`.
-   - ocjena 0 ili 6 → `400`.
+   - ocjena 0 ili 6 → `400` (`RateTripDtoValidator` se poziva prije upisa).
+   - customer ocjenjuje vozača → `Driver.Rating` se rekalkuliše iz svih završenih
+     `Trips.CustomerRating` za tog vozača; trenutna vožnja se isključuje pa izmjena
+     ocjene ne broji istu ocjenu dvaput.
+   - vozač ocjenjuje kupca → ostaje samo na `Trips.DriverRating`; `Customer.Rating` se ne mijenja.
 
 **Ostale akcije**
 
@@ -330,11 +359,12 @@ fare = round((BaseFare + distanceKm * PerKmRate + durationMinutes * PerMinuteRat
 
 ### 5.2 Recommender (seed primjer)
 
-- Marcus (~0,6 km, 4,90) → score ≈ **0,956**.
-- Sarah (~9 km, 4,85) → score ≈ **0,448**.
+- Marcus (~0,5 km, 4,90, 342 vožnje) → score ≈ **0,95**.
+- Sarah (~8 km, 4,85, 290 vožnji) → score ≈ **0,65**.
 - David (offline), Emily (Inactive), James (Suspended) → ne smiju se pojaviti.
-- Provjeriti „Why:“ prikaz u management UI-ju.
-- Fallback: ugasiti sve vozače unutar 10 km → lista i dalje nije prazna (koristi sve dostupne).
+- Provjeriti „Why:“ prikaz u management UI-ju (blizina, rejting, istorija, dostupnost, dispečer).
+- Fallback: primarna lista je stvarno ≤ 10 km; kandidati 10–20 km se dodaju samo kad
+  primarna lista ne popuni `count` i tada nose oznaku `fallback`. Dalji od 20 km se ne vraćaju.
 - `count=0` → clamp na 1; `count=99` → clamp na 20.
 
 ---
@@ -495,7 +525,8 @@ Trenutno postoji samo smoke test u `driveops_management/test/widget_test.dart` (
 |---|---|
 | Login ne radi odmah nakon `up` | Keycloak još importa realm (~30 s); čekajte `/realms/driveops-dev` |
 | `403` na role endpointu | token bez `realm_access` (npr. `admin-cli`) |
-| Mobile ne vidi API | fizički uređaj: `adb reverse` (8081/5032/5033); emulator: `10.0.2.2` |
-| Stripe webhook ne radi | `stripe listen` nije pokrenut ili `whsec_` nije upisan prije starta API-ja |
+| Mobile ne vidi API | fizički uređaj: `adb reverse` (8081/5032/5033) + `--dart-define=API_HOST=localhost`; emulator: release APK već koristi `10.0.2.2` (vidi 2.3.1) |
+| Stripe webhook ne radi | webhook je opcionalan; za async reconciliation pokrenite `stripe listen` i postavite `STRIPE_WEBHOOK_SECRET` prije starta API-ja |
 | Prazni podaci | `docker compose down -v` pa ponovno `up` (seed se ne izvršava ako podaci postoje) |
 | Defect/notification lista prazna | event nije prošao kroz RabbitMQ; provjerite UI i logove Realtimea |
+| Promjena role vraća 409 / `GET /roles/*` 403 | `driveops-backend` service account nema `view-realm`; pokrenite `pwsh DriveOpsAPI/keycloak/enable-backend-service-account.ps1` (idempotentno) |

@@ -86,7 +86,7 @@ public record TripRouteUpdatedEvent(Guid TripId, IEnumerable<RoutePointEvent> Po
 public record RoutePointEvent(decimal Latitude, decimal Longitude, DateTime Timestamp);
 
 public record DriverLocationReceivedEvent(
-    Guid DriverId,
+    Guid DriverKeycloakId,
     decimal Latitude,
     decimal Longitude,
     DateTime Timestamp
@@ -129,6 +129,31 @@ public record VehicleStatusChangedEvent(
     string Model,
     string NewStatus,
     DateTime ChangedAt
+);
+
+public record VehicleServiceRecordedEvent(
+    Guid VehicleId,
+    string LicensePlate,
+    DateOnly ServiceDate,
+    string ServiceType,
+    decimal? OdometerKm,
+    DateTime RecordedAt
+);
+
+public record VehicleServiceDueEvent(
+    Guid VehicleId,
+    string LicensePlate,
+    string Reason,
+    DateTime? DueAt,
+    DateTime Timestamp
+);
+
+public record VehicleInspectionDueEvent(
+    Guid VehicleId,
+    string LicensePlate,
+    string Reason,
+    DateTime? DueAt,
+    DateTime Timestamp
 );
 
 public record VehicleDefectReportedEvent(

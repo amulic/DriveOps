@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driveops_mobile/features/customer/payment/payment_methods_screen.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/shared/dtos/requests/customer_requests.dart';
 import 'package:driveops_mobile/shared/providers/repository_providers.dart';
 
@@ -14,14 +16,14 @@ class CustomerProfileScreen extends ConsumerStatefulWidget {
       _CustomerProfileScreenState();
 }
 
-class _CustomerProfileScreenState
-    extends ConsumerState<CustomerProfileScreen> {
+class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   bool _prefilled = false;
   bool _saving = false;
+  String? _emailServerError;
 
   @override
   void dispose() {
@@ -31,16 +33,32 @@ class _CustomerProfileScreenState
     super.dispose();
   }
 
+  String? _validateOptionalEmail(String? value) {
+    if (_emailServerError != null) return _emailServerError;
+    final email = value?.trim() ?? '';
+    if (email.isEmpty) return null;
+    final emailRegex = RegExp(r'^[\w\.\-]+@[\w\.\-]+\.\w{2,}$');
+    if (!emailRegex.hasMatch(email)) {
+      return 'Enter a valid email address';
+    }
+    return null;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final customer = ref.read(currentCustomerProvider).value;
     if (customer == null || _saving) return;
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _emailServerError = null;
+    });
 
     try {
       final email = _emailController.text.trim();
-      await ref.read(customerRepositoryProvider).updateCustomer(
+      await ref
+          .read(customerRepositoryProvider)
+          .updateCustomer(
             customer.id,
             UpdateCustomerRequest(
               name: _nameController.text.trim(),
@@ -51,12 +69,37 @@ class _CustomerProfileScreenState
           );
       ref.invalidate(currentCustomerProvider);
       if (mounted) Navigator.of(context).pop();
+    } on DioException catch (e) {
+      if (mounted) {
+        final data = e.response?.data;
+        String? fieldError;
+        if (data is Map<String, dynamic>) {
+          final errors = data['errors'];
+          if (errors is Map<String, dynamic> && errors['email'] is List) {
+            fieldError = (errors['email'] as List).firstOrNull?.toString();
+          }
+        }
+        setState(() {
+          _saving = false;
+          _emailServerError = fieldError;
+        });
+        if (fieldError != null) {
+          _formKey.currentState?.validate();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not save your profile. Please try again.'),
+            ),
+          );
+        }
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Could not save your profile. Please try again.')),
+            content: Text('Could not save your profile. Please try again.'),
+          ),
         );
       }
     }
@@ -86,33 +129,45 @@ class _CustomerProfileScreenState
         loading: () => const Center(
           child: CircularProgressIndicator(color: Color(0xFF3B82F6)),
         ),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.error_outline,
-                    color: Color(0xFFEF4444), size: 40),
-                const SizedBox(height: 16),
-                Text(
-                  'Failed to load your profile: $e',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white54, fontSize: 14),
-                ),
-                const SizedBox(height: 16),
-                OutlinedButton(
-                  onPressed: () => ref.invalidate(currentCustomerProvider),
-                  child: const Text('Retry'),
-                ),
-              ],
+        error: (e, _) {
+          final unauthorized =
+              e is ApiException && e.code == ApiErrorCode.unauthorized;
+
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    color: Color(0xFFEF4444),
+                    size: 40,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    unauthorized
+                        ? 'Your session is no longer valid. Please sign in again.'
+                        : 'Could not load your profile. Please check your connection and try again.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white54, fontSize: 14),
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton(
+                    onPressed: () => ref.invalidate(currentCustomerProvider),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
         data: (customer) => customer == null
             ? const Center(
-                child: Text('No profile found.',
-                    style: TextStyle(color: Colors.white54)),
+                child: Text(
+                  'No profile found.',
+                  style: TextStyle(color: Colors.white54),
+                ),
               )
             : SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
@@ -152,6 +207,7 @@ class _CustomerProfileScreenState
                         label: 'Email (optional)',
                         hint: 'e.g. john@email.com',
                         keyboardType: TextInputType.emailAddress,
+                        validator: _validateOptionalEmail,
                       ),
                       const SizedBox(height: 28),
                       Card(
@@ -160,21 +216,28 @@ class _CustomerProfileScreenState
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: ListTile(
-                          leading: const Icon(Icons.credit_card,
-                              color: Color(0xFF3B82F6)),
+                          leading: const Icon(
+                            Icons.credit_card,
+                            color: Color(0xFF3B82F6),
+                          ),
                           title: const Text(
                             'Payment methods',
                             style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600),
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                           subtitle: const Text(
                             'Add or remove cards for card payments',
                             style: TextStyle(
-                                color: Colors.white54, fontSize: 12),
+                              color: Colors.white54,
+                              fontSize: 12,
+                            ),
                           ),
-                          trailing: const Icon(Icons.chevron_right,
-                              color: Colors.white38),
+                          trailing: const Icon(
+                            Icons.chevron_right,
+                            color: Colors.white38,
+                          ),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => const PaymentMethodsScreen(),
@@ -207,8 +270,9 @@ class _CustomerProfileScreenState
                               : const Text(
                                   'Save',
                                   style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                         ),
                       ),
@@ -234,7 +298,10 @@ class _CustomerProfileScreenState
         Text(
           label,
           style: const TextStyle(
-              color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
         ),
         const SizedBox(height: 6),
         TextFormField(
@@ -252,8 +319,10 @@ class _CustomerProfileScreenState
               borderRadius: BorderRadius.circular(8),
               borderSide: BorderSide.none,
             ),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
           ),
         ),
       ],

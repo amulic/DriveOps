@@ -51,7 +51,9 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
         final user = await _buildUserFromToken(result.tokens!.accessToken);
         state = AsyncValue.data(AuthState(user: user));
       } else {
-        state = AsyncValue.data(AuthState(error: result.error ?? 'Login failed'));
+        state = AsyncValue.data(
+          AuthState(error: result.error ?? 'Login failed'),
+        );
       }
     } catch (e) {
       state = AsyncValue.data(AuthState(error: e.toString()));
@@ -65,6 +67,20 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     } catch (_) {}
     await CacheService().clear();
     state = const AsyncValue.data(AuthState());
+  }
+
+  /// Forces a re-login after the API rejects a refreshed token (e.g. an issuer
+  /// the backend does not accept). Keeps a user-visible message on the login
+  /// screen instead of silently clearing the session.
+  Future<void> expireSession([
+    String message = 'Your session expired. Please sign in again.',
+  ]) async {
+    state = const AsyncValue.loading();
+    try {
+      await _authService.clearTokens();
+    } catch (_) {}
+    await CacheService().clear();
+    state = AsyncValue.data(AuthState(error: message));
   }
 
   Future<void> reloadUser() async {
@@ -85,7 +101,9 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     try {
       final parts = token.split('.');
       if (parts.length != 3) return null;
-      final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+      final payload = utf8.decode(
+        base64Url.decode(base64Url.normalize(parts[1])),
+      );
       final data = jsonDecode(payload) as Map<String, dynamic>;
 
       final sub = data['sub'] as String?;
@@ -150,12 +168,9 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
   }
 }
 
-final authProvider = AsyncNotifierProvider<AuthNotifier, AuthState>(() => AuthNotifier());
-
-final isAuthenticatedProvider = Provider<bool>((ref) {
-  final authState = ref.watch(authProvider);
-  return authState.value?.isAuthenticated ?? false;
-});
+final authProvider = AsyncNotifierProvider<AuthNotifier, AuthState>(
+  () => AuthNotifier(),
+);
 
 final currentUserProvider = Provider<User?>((ref) {
   final authState = ref.watch(authProvider);
@@ -165,17 +180,4 @@ final currentUserProvider = Provider<User?>((ref) {
 final keycloakSubProvider = Provider<String?>((ref) {
   final authState = ref.watch(authProvider);
   return authState.value?.keycloakSub;
-});
-
-/// The mobile app serves drivers and customers — admins/dispatchers should
-/// use the desktop management app instead.
-final isMobileRoleProvider = Provider<bool>((ref) {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return false;
-  return user.userType == UserType.driver || user.userType == UserType.customer;
-});
-
-final isDriverProvider = Provider<bool>((ref) {
-  final user = ref.watch(currentUserProvider);
-  return user?.userType == UserType.driver;
 });

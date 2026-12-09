@@ -17,7 +17,8 @@ import 'package:driveops_mobile/shared/widgets/map/map_utils.dart';
 
 /// The driver's current trip (assigned / en-route / in-progress), or null.
 ///
-/// `/active` also returns declined trips, so they are filtered client-side.
+/// The server returns only these active states (declined/terminal trips are
+/// excluded); the client filter is a defensive guard.
 /// Refreshes immediately, then polls every 30 s; invalidate for an instant
 /// refresh (tab tap, trip action, TripStatusChanged push).
 final driverActiveTripProvider = StreamProvider.autoDispose<Trip?>((ref) async* {
@@ -43,6 +44,22 @@ final driverActiveTripProvider = StreamProvider.autoDispose<Trip?>((ref) async* 
   yield await fetch();
   await for (final _ in Stream.periodic(const Duration(seconds: 30))) {
     yield await fetch();
+  }
+});
+
+/// Unassigned, currently-claimable trips (Requested, no driver, due now).
+/// Only populated while the driver is online; refreshed by push and polling.
+final openTripsProvider = StreamProvider.autoDispose<List<Trip>>((ref) async* {
+  final driver = await ref.watch(currentDriverProvider.future);
+  if (driver == null || driver.isOnline != true) {
+    yield const [];
+    return;
+  }
+  final repo = ref.watch(tripRepositoryProvider);
+
+  yield await repo.getOpenTrips();
+  await for (final _ in Stream.periodic(const Duration(seconds: 20))) {
+    yield await repo.getOpenTrips();
   }
 });
 
@@ -252,6 +269,7 @@ final driverTripPushProvider = Provider<void>((ref) {
   void handler(List<dynamic>? args) {
     ref.invalidate(driverActiveTripProvider);
     ref.invalidate(driverTripsProvider);
+    ref.invalidate(openTripsProvider);
 
     if (args == null || args.isEmpty) return;
     final data = args.first;
@@ -273,8 +291,16 @@ final driverTripPushProvider = Provider<void>((ref) {
     }
   }
 
+  void newTripHandler(List<dynamic>? args) {
+    ref.invalidate(openTripsProvider);
+  }
+
   signalr.on('TripStatusChanged', handler);
-  ref.onDispose(() => signalr.off('TripStatusChanged'));
+  signalr.on('NewTripRequest', newTripHandler);
+  ref.onDispose(() {
+    signalr.off('TripStatusChanged');
+    signalr.off('NewTripRequest');
+  });
 });
 
 final tripActionsProvider = Provider<TripActions>((ref) => TripActions(ref));
@@ -286,6 +312,13 @@ class TripActions {
   void _refresh() {
     _ref.invalidate(driverActiveTripProvider);
     _ref.invalidate(driverTripsProvider);
+    _ref.invalidate(openTripsProvider);
+  }
+
+  Future<Trip> claimTrip(String tripId) async {
+    final trip = await _ref.read(tripRepositoryProvider).claimTrip(tripId);
+    _refresh();
+    return trip;
   }
 
   Future<Trip> startTrip(String tripId) async {

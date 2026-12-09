@@ -34,6 +34,9 @@ var rabbitPort = int.Parse(builder.Configuration["RabbitMQ:Port"] ?? "5672");
 var rabbitUser = builder.Configuration["RabbitMQ:UserName"] ?? "guest";
 var rabbitPass = builder.Configuration["RabbitMQ:Password"] ?? "";
 
+// API base URL used to resolve Keycloak user -> internal driver profile.
+var apiBaseUrl = builder.Configuration["Api:BaseUrl"] ?? "http://localhost:5032";
+
 // SignalR
 builder.Services.AddSignalR();
 
@@ -51,7 +54,7 @@ builder.Services.AddRealTimeInfrastructure(connectionString, rabbitHost, rabbitP
 builder.Services.AddRealTimeServices();
 
 // DI - Hub services (NotificationHubService, LocationService)
-builder.Services.AddRealTimeHubs();
+builder.Services.AddRealTimeHubs(apiBaseUrl);
 
 
 // Keycloak JWT Auth
@@ -59,15 +62,28 @@ var keycloakAuthority = builder.Configuration["Keycloak:Authority"];
 // Extra issuers for container-to-container calls (Keycloak reachable as "keycloak:8080"
 // inside compose while clients still receive "localhost:8081" tokens).
 var extraValidIssuers = builder.Configuration.GetSection("Keycloak:ValidIssuers").Get<string[]>() ?? [];
-var validIssuers = new[]
-    {
-        keycloakAuthority,
-        keycloakAuthority?.Replace("localhost", "10.0.2.2")
-    }
-    .Where(issuer => !string.IsNullOrWhiteSpace(issuer))
-    .Concat(extraValidIssuers)
-    .Distinct()
-    .ToArray();
+
+// Tokens can be issued through any host the client used to reach Keycloak: localhost
+// (desktop / adb reverse), the Android emulator loopback alias (10.0.2.2), or the
+// container-network name. Derive the loopback variants from the configured authority
+// so compose's internal authority does not hide the host-facing issuers.
+var validIssuers = new List<string>();
+void AddValidIssuer(string? issuer)
+{
+    if (!string.IsNullOrWhiteSpace(issuer) && !validIssuers.Contains(issuer))
+        validIssuers.Add(issuer!);
+}
+
+AddValidIssuer(keycloakAuthority);
+if (Uri.TryCreate(keycloakAuthority, UriKind.Absolute, out var keycloakAuthorityUri))
+{
+    var realmPath = keycloakAuthorityUri.AbsolutePath.TrimEnd('/');
+    AddValidIssuer($"{keycloakAuthorityUri.Scheme}://localhost:{keycloakAuthorityUri.Port}{realmPath}");
+    AddValidIssuer($"{keycloakAuthorityUri.Scheme}://127.0.0.1:{keycloakAuthorityUri.Port}{realmPath}");
+    AddValidIssuer($"{keycloakAuthorityUri.Scheme}://10.0.2.2:{keycloakAuthorityUri.Port}{realmPath}");
+}
+foreach (var issuer in extraValidIssuers)
+    AddValidIssuer(issuer);
 
 builder.Services.AddAuthentication("Bearer")
     .AddJwtBearer("Bearer", options =>
@@ -83,7 +99,7 @@ builder.Services.AddAuthentication("Bearer")
             ValidateIssuerSigningKey = true,
             // Accept tokens issued via localhost (desktop), the Android emulator loopback
             // alias (mobile dev), and any configured container-network issuers.
-            ValidIssuers = validIssuers,
+            ValidIssuers = validIssuers.ToArray(),
             ClockSkew = TimeSpan.Zero,
             RoleClaimType = System.Security.Claims.ClaimTypes.Role
         };

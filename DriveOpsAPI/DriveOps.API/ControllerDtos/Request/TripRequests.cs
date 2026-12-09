@@ -14,6 +14,7 @@ namespace DriveOps.API.ControllerDtos.Request
         public string DropoffAddress { get; set; } = null!;
         public PaymentMethod? PaymentMethod { get; set; }
         public string? SpecialInstructions { get; set; }
+        public DateTime? ScheduledAt { get; set; }
     }
 
     public class AssignDriverRequest

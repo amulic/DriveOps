@@ -216,7 +216,7 @@
       "emailVerified": false,
       "serviceAccountClientId": "driveops-backend",
       "clientRoles": {
-        "realm-management": ["view-users", "manage-users"]
+        "realm-management": ["view-users", "manage-users", "view-realm"]
       },
       "requiredActions": []
     }

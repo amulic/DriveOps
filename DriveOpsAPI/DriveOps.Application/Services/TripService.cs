@@ -6,6 +6,8 @@ using DriveOps.Application.Mappings;
 using DriveOps.Model.Entity;
 using DriveOps.RealTime.Contracts.Enums;
 using DriveOps.RealTime.Contracts.Events;
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.Extensions.Logging;
 using ModelEnums = DriveOps.Model.Enums;
 
@@ -18,10 +20,14 @@ namespace DriveOps.Application.Services
         private readonly IDriverRepository _driverRepository;
         private readonly ICustomerRepository _customerRepository;
         private readonly IVehicleRepository _vehicleRepository;
+        private readonly IVehicleServiceRecordRepository _vehicleServiceRecordRepository;
         private readonly IRoutingService _routingService;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IEventPublisher _eventPublisher;
         private readonly IPaymentService _paymentService;
+        private readonly IFareSettingsProvider _fareSettings;
+        private readonly IValidator<CreateTripDto> _createTripValidator;
+        private readonly IValidator<RateTripDto> _rateTripValidator;
         private readonly ILogger<TripService> _logger;
 
         public TripService(
@@ -30,10 +36,14 @@ namespace DriveOps.Application.Services
             IDriverRepository driverRepository,
             ICustomerRepository customerRepository,
             IVehicleRepository vehicleRepository,
+            IVehicleServiceRecordRepository vehicleServiceRecordRepository,
             IRoutingService routingService,
             IUnitOfWork unitOfWork,
             IEventPublisher eventPublisher,
             IPaymentService paymentService,
+            IFareSettingsProvider fareSettings,
+            IValidator<CreateTripDto> createTripValidator,
+            IValidator<RateTripDto> rateTripValidator,
             ILogger<TripService> logger)
         {
             _tripRepository = tripRepository;
@@ -41,10 +51,14 @@ namespace DriveOps.Application.Services
             _driverRepository = driverRepository;
             _customerRepository = customerRepository;
             _vehicleRepository = vehicleRepository;
+            _vehicleServiceRecordRepository = vehicleServiceRecordRepository;
             _routingService = routingService;
             _unitOfWork = unitOfWork;
             _eventPublisher = eventPublisher;
             _paymentService = paymentService;
+            _fareSettings = fareSettings;
+            _createTripValidator = createTripValidator;
+            _rateTripValidator = rateTripValidator;
             _logger = logger;
         }
 
@@ -106,8 +120,24 @@ namespace DriveOps.Application.Services
             };
         }
 
+        public async Task<PaginatedResult<TripDto>> GetOpenTripsAsync(int page = 1, int pageSize = 20)
+        {
+            var trips = await _tripRepository.GetOpenTripsAsync(page, pageSize);
+            var total = await _tripRepository.CountOpenTripsAsync();
+            return new PaginatedResult<TripDto>
+            {
+                Items = trips.Select(t => t.ToDto()).ToList(),
+                TotalCount = total,
+                Page = page,
+                PageSize = pageSize
+            };
+        }
+
         public async Task<TripDto> RequestTripAsync(CreateTripDto dto)
         {
+            // Apply the defined input rules before any route calculation or write.
+            await _createTripValidator.ValidateAndThrowAsync(dto);
+
             // Single-active-trip rule: a customer with a live trip (Requested →
             // InProgress) cannot request another until it reaches a terminal state.
             var activeTrips = await _tripRepository.GetActiveTripsByCustomerIdAsync(dto.CustomerId);
@@ -115,11 +145,19 @@ namespace DriveOps.Application.Services
                 throw new ActiveTripExistsException(
                     $"Customer {dto.CustomerId} already has an active trip. Cancel it before requesting a new one.");
 
+            // Only cash and card are supported. Digital wallet has no actual charge
+            // flow yet, so it must never be accepted (and never booked as paid).
+            if (dto.PaymentMethod == ModelEnums.PaymentMethod.DigitalWallet)
+                throw new TripRequestValidationException(
+                    "digital_wallet_unsupported",
+                    "Digital wallet is not available. Choose cash or card.");
+
             // Card trips need a saved card at request time — the charge at completion is off-session.
             if (dto.PaymentMethod is ModelEnums.PaymentMethod.CreditCard or ModelEnums.PaymentMethod.DebitCard
                 && !await _paymentService.CustomerHasSavedCardAsync(dto.CustomerId))
-                throw new InvalidOperationException(
-                    "No saved card found. Add a card (Profile → Payment methods) before requesting a card trip.");
+                throw new TripRequestValidationException(
+                    "card_required",
+                    "Add a card (Profile → Payment methods) before requesting a card trip.");
 
             var estimate = await _routingService.GetTripEstimateAsync(
                 dto.PickupLatitude, dto.PickupLongitude,
@@ -134,16 +172,21 @@ namespace DriveOps.Application.Services
             await _tripRepository.AddAsync(trip);
             await _unitOfWork.SaveChangesAsync();
 
-            var customer = await _customerRepository.GetByIdAsync(trip.CustomerId);
-            await _eventPublisher.PublishAsync("driveops.trips", "trip.requested",
-                new TripRequestedEvent(
-                    trip.Id, trip.CustomerId,
-                    (TripStatus)trip.TripStatus,
-                    (TripType)trip.TripType,
-                    dto.PickupLatitude, dto.PickupLongitude, dto.PickupAddress ?? "",
-                    dto.DropoffLatitude, dto.DropoffLongitude, dto.DropoffAddress ?? "",
-                    trip.EstimatedFare, trip.EstimatedDuration, trip.RequestedAt ?? DateTime.UtcNow,
-                    customer?.KeycloakId));
+            // A future reservation must not be broadcast as an immediate open trip.
+            // It becomes visible through the open-trips feed once its time is due.
+            if (trip.ScheduledAt == null || trip.ScheduledAt <= DateTime.UtcNow)
+            {
+                var customer = await _customerRepository.GetByIdAsync(trip.CustomerId);
+                await _eventPublisher.PublishAsync("driveops.trips", "trip.requested",
+                    new TripRequestedEvent(
+                        trip.Id, trip.CustomerId,
+                        (TripStatus)trip.TripStatus,
+                        (TripType)trip.TripType,
+                        dto.PickupLatitude, dto.PickupLongitude, dto.PickupAddress ?? "",
+                        dto.DropoffLatitude, dto.DropoffLongitude, dto.DropoffAddress ?? "",
+                        trip.EstimatedFare, trip.EstimatedDuration, trip.RequestedAt ?? DateTime.UtcNow,
+                        customer?.KeycloakId));
+            }
 
             return trip.ToDto();
         }
@@ -161,6 +204,29 @@ namespace DriveOps.Application.Services
 
             var vehicle = await _vehicleRepository.GetByIdAsync(vehicleId)
                 ?? throw new KeyNotFoundException($"Vehicle {vehicleId} not found.");
+
+            // Apply the same availability rules used when selecting a driver/vehicle:
+            // the driver must be online and active, the vehicle must be available and
+            // must not belong to another driver or already be on an active trip.
+            if (driver.IsOnline != true || driver.Status != ModelEnums.DriverStatus.Active)
+                throw new TripAssignmentException(
+                    $"Driver {driver.FirstName} {driver.LastName} is not available (must be active and online).");
+
+            if (await _tripRepository.HasActiveTripForDriverAsync(driverId, tripId))
+                throw new TripAssignmentException(
+                    $"Driver {driver.FirstName} {driver.LastName} is already on an active trip.");
+
+            if (vehicle.Status != ModelEnums.VehicleStatus.Available)
+                throw new TripAssignmentException(
+                    $"Vehicle {vehicle.LicensePlate} is not available (current status: {vehicle.Status}).");
+
+            if (vehicle.AssignedDriverId.HasValue && vehicle.AssignedDriverId.Value != driverId)
+                throw new TripAssignmentException(
+                    $"Vehicle {vehicle.LicensePlate} is assigned to another driver.");
+
+            if (await _tripRepository.HasActiveTripForVehicleAsync(vehicleId, tripId))
+                throw new TripAssignmentException(
+                    $"Vehicle {vehicle.LicensePlate} is already on an active trip.");
 
             await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
@@ -195,12 +261,26 @@ namespace DriveOps.Application.Services
             return result!.ToDto();
         }
 
+        public async Task<TripDto> ClaimTripAsync(Guid tripId, Guid driverId)
+        {
+            var driver = await _driverRepository.GetByIdAsync(driverId)
+                ?? throw new KeyNotFoundException($"Driver {driverId} not found.");
+
+            // A driver can only claim with the vehicle the dispatcher assigned to them.
+            // AssignDriverAsync re-checks the trip status and all availability rules.
+            var vehicle = await _vehicleRepository.GetAssignedAvailableVehicleAsync(driverId)
+                ?? throw new TripAssignmentException(
+                    $"Driver {driver.FirstName} {driver.LastName} has no available vehicle to claim a trip with.");
+
+            return await AssignDriverAsync(tripId, driverId, vehicle.Id);
+        }
+
         public async Task<TripDto> StartTripAsync(Guid tripId)
         {
             var trip = await _tripRepository.GetByIdAsync(tripId)
                 ?? throw new KeyNotFoundException($"Trip {tripId} not found.");
 
-            if (trip.TripStatus != ModelEnums.TripStatus.Assigned && trip.TripStatus != ModelEnums.TripStatus.DriverEnRoute)
+            if (trip.TripStatus != ModelEnums.TripStatus.Assigned)
                 throw new InvalidOperationException("Trip cannot be started in its current state.");
 
             trip.TripStatus = ModelEnums.TripStatus.InProgress;
@@ -231,6 +311,44 @@ namespace DriveOps.Application.Services
             if (trip.TripStatus != ModelEnums.TripStatus.InProgress)
                 throw new InvalidOperationException("Trip is not in progress.");
 
+            // The client reports the distance it accumulated while driving; reject
+            // obviously invalid values before anything (trip status, mileage, fare)
+            // is written. A trip can never be zero-length, and an implausible
+            // distance (far beyond the routed estimate) is a bad input, not a fare.
+            if (actualDistance <= 0m)
+                throw new ValidationException(new[]
+                {
+                    new ValidationFailure(nameof(actualDistance),
+                        "Traveled distance must be greater than zero.")
+                });
+
+            const decimal maxAbsoluteDistanceKm = 1000m;
+            if (actualDistance > maxAbsoluteDistanceKm)
+                throw new ValidationException(new[]
+                {
+                    new ValidationFailure(nameof(actualDistance),
+                        $"Traveled distance {actualDistance:0.##} km is not plausible for a single trip.")
+                });
+
+            if (trip.EstimatedDistance is > 0m
+                && actualDistance > trip.EstimatedDistance.Value * 3m + 5m)
+                throw new ValidationException(new[]
+                {
+                    new ValidationFailure(nameof(actualDistance),
+                        "Traveled distance is implausible for the planned route.")
+                });
+
+            var vehicleForMileage = trip.VehicleId.HasValue
+                ? await _vehicleRepository.GetByIdAsync(trip.VehicleId.Value)
+                : null;
+            var latestServiceRecord = vehicleForMileage != null
+                ? await _vehicleServiceRecordRepository.GetLatestByVehicleIdAsync(vehicleForMileage.Id)
+                : null;
+            var mileageDueBefore = vehicleForMileage != null
+                && VehicleReminderHelper.IsMileageServiceDue(vehicleForMileage, latestServiceRecord);
+
+            var fareOptions = await _fareSettings.GetAsync();
+
             await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 trip.TripStatus = ModelEnums.TripStatus.Completed;
@@ -242,12 +360,17 @@ namespace DriveOps.Application.Services
                 trip.ActualFare = FareCalculator.Calculate(
                     actualDistance,
                     trip.ActualDuration ?? trip.EstimatedDuration ?? 0,
-                    (DriveOps.RealTime.Contracts.Enums.TripType)(int)trip.TripType);
-                // Cash is collected by the driver → settled immediately. Card trips stay Pending
-                // until the off-session charge below resolves (or the customer retries in-app).
-                trip.PaymentStatus = trip.PaymentMethod is ModelEnums.PaymentMethod.CreditCard or ModelEnums.PaymentMethod.DebitCard
-                    ? ModelEnums.PaymentStatus.Pending
-                    : ModelEnums.PaymentStatus.Completed;
+                    (DriveOps.RealTime.Contracts.Enums.TripType)(int)trip.TripType,
+                    fareOptions);
+                // Cash is collected by the driver → settled immediately. Electronic
+                // methods stay Pending until the charge is confirmed (or the retry
+                // webhook finalizes them). Digital wallet has no charge flow at all.
+                trip.PaymentStatus = trip.PaymentMethod switch
+                {
+                    null or ModelEnums.PaymentMethod.Cash => ModelEnums.PaymentStatus.Completed,
+                    ModelEnums.PaymentMethod.DigitalWallet => ModelEnums.PaymentStatus.Failed,
+                    _ => ModelEnums.PaymentStatus.Pending
+                };
                 trip.UpdatedAt = DateTime.UtcNow;
 
                 if (trip.DriverId.HasValue)
@@ -262,15 +385,15 @@ namespace DriveOps.Application.Services
                     }
                 }
 
-                if (trip.VehicleId.HasValue)
+                if (vehicleForMileage != null)
                 {
-                    var vehicle = await _vehicleRepository.GetByIdAsync(trip.VehicleId.Value);
-                    if (vehicle != null)
-                    {
-                        vehicle.Status = ModelEnums.VehicleStatus.Available;
-                        vehicle.Mileage = (vehicle.Mileage ?? 0) + (int)actualDistance;
-                        vehicle.UpdatedAt = DateTime.UtcNow;
-                    }
+                    // Keep the full trip distance (km) — no integer truncation.
+                    vehicleForMileage.Mileage = (vehicleForMileage.Mileage ?? 0m) + actualDistance;
+                    // A trip ends, but the vehicle stays assigned to the driver; only
+                    // the transient "in use" state is cleared.
+                    if (vehicleForMileage.Status == ModelEnums.VehicleStatus.InUse)
+                        vehicleForMileage.Status = ModelEnums.VehicleStatus.Available;
+                    vehicleForMileage.UpdatedAt = DateTime.UtcNow;
                 }
 
                 await _unitOfWork.SaveChangesAsync();
@@ -287,6 +410,34 @@ namespace DriveOps.Application.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Post-commit card charge failed for completed trip {TripId}", tripId);
+            }
+
+            if (vehicleForMileage != null)
+            {
+                try
+                {
+                    await _eventPublisher.PublishAsync("driveops.fleet", "vehicle.status.changed",
+                        new VehicleStatusChangedEvent(
+                            vehicleForMileage.Id, vehicleForMileage.LicensePlate,
+                            vehicleForMileage.Make, vehicleForMileage.Model,
+                            vehicleForMileage.Status?.ToString() ?? "Unknown",
+                            vehicleForMileage.UpdatedAt ?? DateTime.UtcNow));
+
+                    var mileageDueAfter = VehicleReminderHelper.IsMileageServiceDue(
+                        vehicleForMileage, latestServiceRecord);
+                    if (!mileageDueBefore && mileageDueAfter)
+                    {
+                        await _eventPublisher.PublishAsync("driveops.fleet", "vehicle.service.due",
+                            new VehicleServiceDueEvent(
+                                vehicleForMileage.Id, vehicleForMileage.LicensePlate,
+                                $"More than {VehicleReminderHelper.MileageServiceIntervalKm:0} km since the last service.",
+                                null, DateTime.UtcNow));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to publish vehicle updates for completed trip {TripId}", tripId);
+                }
             }
 
             var result = await _tripRepository.GetWithDetailsAsync(tripId);
@@ -311,13 +462,20 @@ namespace DriveOps.Application.Services
             return result!.ToDto();
         }
 
-        public async Task<TripDto> CancelTripAsync(Guid tripId, string? reason)
+        public async Task<TripDto> CancelTripAsync(Guid tripId, string? reason, bool allowInProgress = false)
         {
             var trip = await _tripRepository.GetByIdAsync(tripId)
                 ?? throw new KeyNotFoundException($"Trip {tripId} not found.");
 
             if (trip.TripStatus == ModelEnums.TripStatus.Completed || trip.TripStatus == ModelEnums.TripStatus.Cancelled)
                 throw new InvalidOperationException("Trip cannot be cancelled in its current state.");
+
+            // Customers may only cancel before the ride starts (mirrors the mobile
+            // UI). A started trip can only be interrupted by management.
+            if (trip.TripStatus == ModelEnums.TripStatus.InProgress && !allowInProgress)
+                throw new TripRequestValidationException(
+                    "trip_started",
+                    "This trip has already started and can no longer be cancelled by the customer.");
 
             await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
@@ -340,7 +498,10 @@ namespace DriveOps.Application.Services
                     var vehicle = await _vehicleRepository.GetByIdAsync(trip.VehicleId.Value);
                     if (vehicle != null)
                     {
-                        vehicle.Status = ModelEnums.VehicleStatus.Available;
+                        // Only clear the transient in-use state; never clobber
+                        // maintenance/retired or the permanent driver assignment.
+                        if (vehicle.Status == ModelEnums.VehicleStatus.InUse)
+                            vehicle.Status = ModelEnums.VehicleStatus.Available;
                         vehicle.UpdatedAt = DateTime.UtcNow;
                     }
                 }
@@ -364,8 +525,8 @@ namespace DriveOps.Application.Services
             var trip = await _tripRepository.GetByIdAsync(tripId)
                 ?? throw new KeyNotFoundException($"Trip {tripId} not found.");
 
-            if (trip.TripStatus != ModelEnums.TripStatus.Assigned && trip.TripStatus != ModelEnums.TripStatus.DriverEnRoute)
-                throw new InvalidOperationException("Only an assigned or en-route trip can be declined.");
+            if (trip.TripStatus != ModelEnums.TripStatus.Assigned)
+                throw new InvalidOperationException("Only an assigned trip can be declined.");
 
             if (trip.DriverId != driverId)
                 throw new InvalidOperationException("Trip is not assigned to this driver.");
@@ -389,7 +550,8 @@ namespace DriveOps.Application.Services
                     var vehicle = await _vehicleRepository.GetByIdAsync(trip.VehicleId.Value);
                     if (vehicle != null)
                     {
-                        vehicle.Status = ModelEnums.VehicleStatus.Available;
+                        if (vehicle.Status == ModelEnums.VehicleStatus.InUse)
+                            vehicle.Status = ModelEnums.VehicleStatus.Available;
                         vehicle.UpdatedAt = DateTime.UtcNow;
                     }
                 }
@@ -417,10 +579,18 @@ namespace DriveOps.Application.Services
             if (trip.TripStatus != ModelEnums.TripStatus.Completed)
                 throw new InvalidOperationException("Only completed trips can be rated.");
 
+            await _rateTripValidator.ValidateAndThrowAsync(dto);
+
             if (dto.IsCustomerRating)
             {
                 trip.CustomerRating = dto.Rating;
                 trip.CustomerFeedback = dto.Feedback;
+
+                if (trip.DriverId.HasValue)
+                {
+                    await RecalculateDriverRatingAsync(
+                        trip.DriverId.Value, trip.Id, dto.Rating);
+                }
             }
             else
             {
@@ -434,6 +604,25 @@ namespace DriveOps.Application.Services
 
             var result = await _tripRepository.GetWithDetailsAsync(dto.TripId);
             return result!.ToDto();
+        }
+
+        private async Task RecalculateDriverRatingAsync(Guid driverId, Guid currentTripId, int newRating)
+        {
+            var driver = await _driverRepository.GetByIdAsync(driverId);
+            if (driver == null)
+                return;
+
+            // Exclude the trip being rated so an edited rating replaces the old value
+            // instead of being counted twice.
+            var ratings = await _tripRepository
+                .GetCompletedCustomerRatingsByDriverIdAsync(driverId, currentTripId);
+            ratings.Add(newRating);
+
+            driver.Rating = Math.Round(
+                (decimal)ratings.Average(), 2, MidpointRounding.AwayFromZero);
+            driver.UpdatedAt = DateTime.UtcNow;
+
+            await _driverRepository.UpdateAsync(driver);
         }
 
         public async Task<TripEstimateDto> GetTripEstimateAsync(
@@ -462,11 +651,34 @@ namespace DriveOps.Application.Services
 
         public async Task AddRoutePointsAsync(Guid tripId, IEnumerable<RoutePointDto> points)
         {
-            var tripExists = await _tripRepository.ExistsAsync(tripId);
-            if (!tripExists)
-                throw new KeyNotFoundException($"Trip {tripId} not found.");
+            var trip = await _tripRepository.GetByIdAsync(tripId)
+                ?? throw new KeyNotFoundException($"Trip {tripId} not found.");
 
-            var routePoints = points.Select(p => new TripRoute
+            // Breadcrumbs are only meaningful for a ride that has actually run.
+            if (trip.TripStatus != ModelEnums.TripStatus.InProgress
+                && trip.TripStatus != ModelEnums.TripStatus.Completed)
+                throw new ValidationException(new[]
+                {
+                    new ValidationFailure("tripStatus",
+                        "Route points can only be recorded for an in-progress or completed trip.")
+                });
+
+            var pointList = points.ToList();
+            if (pointList.Count == 0)
+                return;
+
+            // Reject malformed coordinates before they reach the route history (and
+            // before the *client-supplied* timestamps fan out as live route events).
+            var invalidPoint = pointList.FirstOrDefault(p =>
+                p.Latitude is < -90m or > 90m || p.Longitude is < -180m or > 180m);
+            if (invalidPoint != null)
+                throw new ValidationException(new[]
+                {
+                    new ValidationFailure("points",
+                        $"Invalid coordinate ({invalidPoint.Latitude}, {invalidPoint.Longitude}).")
+                });
+
+            var routePoints = pointList.Select(p => new TripRoute
             {
                 Id = Guid.NewGuid(),
                 TripId = tripId,
@@ -480,7 +692,7 @@ namespace DriveOps.Application.Services
 
             await _eventPublisher.PublishAsync("driveops.location", "trip.route",
                 new TripRouteUpdatedEvent(tripId,
-                    points.Select(p => new RoutePointEvent(p.Latitude, p.Longitude, p.Timestamp ?? DateTime.UtcNow))));
+                    pointList.Select(p => new RoutePointEvent(p.Latitude, p.Longitude, p.Timestamp ?? DateTime.UtcNow))));
         }
     }
 }

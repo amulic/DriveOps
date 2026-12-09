@@ -99,6 +99,25 @@ namespace DriveOps.API.Controllers
             return Ok(result);
         }
 
+        [HttpGet("open")]
+        [Authorize(Roles = "driver")]
+        public async Task<IActionResult> GetOpenTrips(
+            [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        {
+            var keycloakId = User.GetKeycloakId();
+            if (keycloakId == null)
+                return Forbid();
+
+            var driver = await _driverRepository.GetByKeycloakIdAsync(keycloakId.Value);
+            if (driver == null)
+                return Forbid();
+
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+            var trips = await _tripService.GetOpenTripsAsync(page, pageSize);
+            return Ok(trips.MapPage(t => t.ToResponse()));
+        }
+
         [HttpGet("driver/{driverId:guid}/active")]
         public async Task<IActionResult> GetActiveTripsForDriver(Guid driverId,
             [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
@@ -121,9 +140,13 @@ namespace DriveOps.API.Controllers
         [HttpPost]
         public async Task<IActionResult> RequestTrip([FromBody] CreateTripRequest request)
         {
-            // Customers may only request trips for their own profile; the body id is never trusted.
+            // Management may create a trip on behalf of any customer. Customers may
+            // only request trips for their own profile; the body id is never trusted.
             var customer = await _customerRepository.GetByIdAsync(request.CustomerId);
-            if (customer == null || customer.KeycloakId != User.GetKeycloakId())
+            if (customer == null)
+                return NotFound(new { message = $"Customer {request.CustomerId} not found." });
+
+            if (!User.IsInManagementRole() && customer.KeycloakId != User.GetKeycloakId())
                 return Forbid();
 
             try
@@ -134,6 +157,11 @@ namespace DriveOps.API.Controllers
             catch (ActiveTripExistsException ex)
             {
                 return Conflict(new { message = ex.Message });
+            }
+            catch (TripRequestValidationException ex)
+            {
+                // Business precondition (e.g. card required, unsupported method).
+                return BadRequest(new { message = ex.Message, code = ex.Code });
             }
             catch (PaymentGatewayException ex)
             {
@@ -180,8 +208,23 @@ namespace DriveOps.API.Controllers
         [Authorize(Roles = "admin,dispatcher")]
         public async Task<IActionResult> AssignDriver(Guid id, [FromBody] AssignDriverRequest request)
         {
-            var trip = await _tripService.AssignDriverAsync(id, request.DriverId, request.VehicleId);
-            return Ok(trip.ToResponse());
+            try
+            {
+                var trip = await _tripService.AssignDriverAsync(id, request.DriverId, request.VehicleId);
+                return Ok(trip.ToResponse());
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (TripAssignmentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         [HttpPost("{id:guid}/start")]
@@ -213,8 +256,51 @@ namespace DriveOps.API.Controllers
             if (forbidden != null)
                 return forbidden;
 
-            var trip = await _tripService.CancelTripAsync(id, request.Reason);
-            return Ok(trip.ToResponse());
+            try
+            {
+                var trip = await _tripService.CancelTripAsync(
+                    id, request.Reason, allowInProgress: User.IsInManagementRole());
+                return Ok(trip.ToResponse());
+            }
+            catch (TripRequestValidationException ex)
+            {
+                return BadRequest(new { message = ex.Message, code = ex.Code });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        [HttpPost("{id:guid}/claim")]
+        [Authorize(Roles = "driver")]
+        public async Task<IActionResult> ClaimTrip(Guid id)
+        {
+            var keycloakId = User.GetKeycloakId();
+            if (keycloakId == null)
+                return Forbid();
+
+            var driver = await _driverRepository.GetByKeycloakIdAsync(keycloakId.Value);
+            if (driver == null)
+                return Forbid();
+
+            try
+            {
+                var trip = await _tripService.ClaimTripAsync(id, driver.Id);
+                return Ok(trip.ToResponse());
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (TripAssignmentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         [HttpPost("{id:guid}/decline")]

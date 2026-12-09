@@ -6,7 +6,10 @@ import 'package:driveops_management/shared/providers/repository_providers.dart';
 import 'package:driveops_management/features/trips/presentation/providers/trips_providers.dart';
 import 'package:driveops_management/features/trips/presentation/widgets/trip_details_panel.dart';
 import 'package:driveops_management/features/trips/presentation/widgets/cancel_trip_dialog.dart';
+import 'package:driveops_management/features/trips/presentation/widgets/create_trip_dialog.dart';
 import 'package:driveops_management/services/cache_service.dart';
+import 'package:driveops_management/services/config_api_service.dart';
+import 'package:driveops_management/shared/utils/money.dart';
 
 class TripsScreen extends ConsumerStatefulWidget {
   const TripsScreen({super.key});
@@ -105,9 +108,30 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
               ref.invalidate(tripsAsyncProvider);
             },
           ),
+          const Spacer(),
+          FilledButton.icon(
+            onPressed: _createTrip,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Create Trip'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF3B82F6),
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _createTrip() async {
+    final created = await CreateTripDialog.show(context);
+    if (created == true) {
+      ref.invalidate(tripsAsyncProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Trip created')),
+        );
+      }
+    }
   }
 
   Widget _buildToolbar() {
@@ -153,7 +177,6 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
       const MapEntry('In Progress', TripStatus.inProgress),
       const MapEntry('Completed', TripStatus.completed),
       const MapEntry('Cancelled', TripStatus.cancelled),
-      const MapEntry('No Driver', TripStatus.noDriverAvailable),
     ];
 
     // Dropdown instead of chips: a horizontal scroll view inside the toolbar
@@ -230,7 +253,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                 },
                 cells: [
                   DataCell(_buildRouteCell(trip)),
-                  DataCell(_buildDateTimeCell(trip.requestedAt)),
+                  DataCell(_buildDateTimeCell(trip)),
                   DataCell(_buildDriverCell(trip, driversMap)),
                   DataCell(_buildStatusChip(trip.tripStatus)),
                   DataCell(_buildFareCell(trip)),
@@ -280,7 +303,8 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
     );
   }
 
-  Widget _buildDateTimeCell(DateTime dateTime) {
+  Widget _buildDateTimeCell(Trip trip) {
+    final dateTime = trip.requestedAt;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -293,6 +317,11 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
           _formatTime(dateTime),
           style: const TextStyle(color: Colors.white54, fontSize: 12),
         ),
+        if (trip.scheduledAt != null)
+          Text(
+            'Scheduled ${_formatDate(trip.scheduledAt!)} ${_formatTime(trip.scheduledAt!)}',
+            style: const TextStyle(color: Color(0xFF3B82F6), fontSize: 11),
+          ),
       ],
     );
   }
@@ -397,6 +426,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
   }
 
   Widget _buildFareCell(Trip trip) {
+    final currency = ref.watch(currencyCodeProvider);
     final fare = trip.actualFare ?? trip.estimatedFare;
     if (fare == null) {
       return const Text('-', style: TextStyle(color: Colors.white54));
@@ -404,7 +434,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
 
     final isEstimated = trip.actualFare == null;
     return Text(
-      '\$${fare.toStringAsFixed(2)}${isEstimated ? '*' : ''}',
+      '${formatMoney(fare, currency)}${isEstimated ? '*' : ''}',
       style: TextStyle(
         color: isEstimated ? Colors.white54 : Colors.white,
         fontWeight: isEstimated ? FontWeight.normal : FontWeight.w600,
@@ -413,9 +443,8 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
   }
 
   Widget _buildMoreActions(Trip trip) {
-    final canAssign = trip.driverId == null &&
-        (trip.tripStatus == TripStatus.requested ||
-            trip.tripStatus == TripStatus.noDriverAvailable);
+    final canAssign =
+        trip.driverId == null && trip.tripStatus == TripStatus.requested;
 
     return PopupMenuButton<String>(
       icon: const Icon(Icons.more_vert, color: Colors.white54),

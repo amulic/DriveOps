@@ -11,23 +11,46 @@ namespace DriveOps.Infrastructure.Payments
     /// </summary>
     public class StripePaymentGateway : IPaymentGateway
     {
-        private readonly StripeClient _client;
+        private readonly string _secretKey;
+        private readonly string _fallbackSecretKey;
         private readonly ILogger<StripePaymentGateway> _logger;
 
-        public StripePaymentGateway(string secretKey, ILogger<StripePaymentGateway> logger)
+        // Created lazily so resolving IPaymentGateway never fails at startup.
+        // Trip estimation (and every non-payment flow) can therefore run even
+        // when Stripe is not configured.
+        private StripeClient? _client;
+        private StripeClient? _fallbackClient;
+
+        public StripePaymentGateway(
+            string secretKey,
+            string? fallbackSecretKey,
+            ILogger<StripePaymentGateway> logger)
         {
-            if (string.IsNullOrWhiteSpace(secretKey))
-                throw new InvalidOperationException(
-                    "Stripe secret key is not configured. Set 'Stripe:SecretKey' (e.g. via dotnet user-secrets).");
-            _client = new StripeClient(secretKey);
+            _secretKey = secretKey ?? "";
+            _fallbackSecretKey = fallbackSecretKey ?? "";
             _logger = logger;
         }
 
-        public async Task<string> CreateCustomerAsync(string name, string? email, string? phone, Guid keycloakId)
+        private StripeClient Client => _client ??= BuildClient(_secretKey, "Stripe:SecretKey");
+
+        private StripeClient FallbackClient =>
+            _fallbackClient ??= BuildClient(_fallbackSecretKey, "Stripe:FallbackSecretKey");
+
+        private bool HasFallback =>
+            !string.IsNullOrWhiteSpace(_fallbackSecretKey) && _fallbackSecretKey != _secretKey;
+
+        private static StripeClient BuildClient(string secretKey, string settingName)
         {
-            try
+            if (string.IsNullOrWhiteSpace(secretKey))
+                throw new PaymentGatewayException(
+                    $"Stripe is not configured. Set '{settingName}'.");
+            return new StripeClient(secretKey);
+        }
+
+        public Task<string> CreateCustomerAsync(string name, string? email, string? phone, Guid keycloakId) =>
+            ExecuteAsync("create Stripe customer", async client =>
             {
-                var customer = await new CustomerService(_client).CreateAsync(new CustomerCreateOptions
+                var customer = await new CustomerService(client).CreateAsync(new CustomerCreateOptions
                 {
                     Name = name,
                     Email = email,
@@ -35,44 +58,32 @@ namespace DriveOps.Infrastructure.Payments
                     Metadata = new Dictionary<string, string> { ["keycloakId"] = keycloakId.ToString() }
                 });
                 return customer.Id;
-            }
-            catch (StripeException ex)
-            {
-                throw Wrap(ex, "create Stripe customer");
-            }
-        }
+            });
 
-        public async Task<GatewaySetupSession> CreateSetupSessionAsync(string gatewayCustomerId)
-        {
-            try
+        public Task<GatewaySetupSession> CreateSetupSessionAsync(string gatewayCustomerId) =>
+            ExecuteAsync("create setup session", async client =>
             {
-                var setupIntent = await new SetupIntentService(_client).CreateAsync(new SetupIntentCreateOptions
+                var setupIntent = await new SetupIntentService(client).CreateAsync(new SetupIntentCreateOptions
                 {
                     Customer = gatewayCustomerId,
                     AutomaticPaymentMethods = new SetupIntentAutomaticPaymentMethodsOptions { Enabled = true }
                 });
 
-                var ephemeralKey = await CreateEphemeralKeyAsync(gatewayCustomerId);
+                var ephemeralKey = await CreateEphemeralKeyAsync(client, gatewayCustomerId);
 
                 return new GatewaySetupSession(setupIntent.ClientSecret, ephemeralKey, gatewayCustomerId);
-            }
-            catch (StripeException ex)
-            {
-                throw Wrap(ex, "create setup session");
-            }
-        }
+            });
 
-        public async Task<IReadOnlyList<GatewaySavedCard>> ListCardsAsync(string gatewayCustomerId)
-        {
-            try
+        public Task<IReadOnlyList<GatewaySavedCard>> ListCardsAsync(string gatewayCustomerId) =>
+            ExecuteAsync("list saved cards", async client =>
             {
-                var methods = await new PaymentMethodService(_client).ListAsync(new PaymentMethodListOptions
+                var methods = await new PaymentMethodService(client).ListAsync(new PaymentMethodListOptions
                 {
                     Customer = gatewayCustomerId,
                     Type = "card"
                 });
 
-                return methods.Data
+                return (IReadOnlyList<GatewaySavedCard>)methods.Data
                     .Where(m => m.Card != null)
                     .Select(m => new GatewaySavedCard(
                         m.Id,
@@ -81,81 +92,69 @@ namespace DriveOps.Infrastructure.Payments
                         (int)m.Card.ExpMonth,
                         (int)m.Card.ExpYear))
                     .ToList();
-            }
-            catch (StripeException ex)
-            {
-                throw Wrap(ex, "list saved cards");
-            }
-        }
+            });
 
-        public async Task DetachCardAsync(string gatewayCustomerId, string paymentMethodId)
-        {
-            try
+        public Task DetachCardAsync(string gatewayCustomerId, string paymentMethodId) =>
+            ExecuteAsync("delete saved card", async client =>
             {
-                var service = new PaymentMethodService(_client);
+                var service = new PaymentMethodService(client);
                 var method = await service.GetAsync(paymentMethodId);
                 if (method.CustomerId != gatewayCustomerId)
                     throw new PaymentGatewayException("Payment method does not belong to this customer.");
 
                 await service.DetachAsync(paymentMethodId);
-            }
-            catch (StripeException ex)
-            {
-                throw Wrap(ex, "delete saved card");
-            }
-        }
+                return true;
+            });
 
-        public async Task<string> ChargeOffSessionAsync(
+        public Task<string> ChargeOffSessionAsync(
             string gatewayCustomerId, decimal amount, string currency,
-            string idempotencyKey, IDictionary<string, string> metadata)
-        {
-            // Off-session charges need an explicit payment method — use the customer's most recent card.
-            var cards = await ListCardsAsync(gatewayCustomerId);
-            var defaultCard = cards.FirstOrDefault()
-                ?? throw new PaymentGatewayException("Customer has no saved card to charge.");
-
-            var service = new PaymentIntentService(_client);
-            PaymentIntent intent;
-            try
+            string idempotencyKey, IDictionary<string, string> metadata) =>
+            ExecuteAsync("charge saved card", async client =>
             {
-                intent = await service.CreateAsync(new PaymentIntentCreateOptions
+                // Off-session charges need an explicit payment method — use the customer's most recent card.
+                var methods = await new PaymentMethodService(client).ListAsync(new PaymentMethodListOptions
+                {
+                    Customer = gatewayCustomerId,
+                    Type = "card"
+                });
+                var defaultCard = methods.Data
+                    .Where(m => m.Card != null)
+                    .FirstOrDefault()
+                    ?? throw new PaymentGatewayException("Customer has no saved card to charge.");
+
+                var service = new PaymentIntentService(client);
+                var intent = await service.CreateAsync(new PaymentIntentCreateOptions
                 {
                     Amount = ToMinorUnits(amount),
                     Currency = currency,
                     Customer = gatewayCustomerId,
                     Metadata = new Dictionary<string, string>(metadata)
                 }, new RequestOptions { IdempotencyKey = idempotencyKey });
-            }
-            catch (StripeException ex)
-            {
-                throw Wrap(ex, "create payment intent");
-            }
 
-            try
-            {
-                // Separate create/confirm: a declined confirm still leaves us the PaymentIntent id,
-                // which the ledger row needs so the async webhook can find it.
-                await service.ConfirmAsync(intent.Id, new PaymentIntentConfirmOptions
+                try
                 {
-                    PaymentMethod = defaultCard.Id,
-                    OffSession = true
-                });
-                return intent.Id;
-            }
-            catch (StripeException ex)
-            {
-                var wrapped = Wrap(ex, "charge saved card");
-                throw new PaymentGatewayException(wrapped.Message, ex) { PaymentIntentId = intent.Id };
-            }
-        }
+                    // Separate create/confirm: a declined confirm still leaves us the PaymentIntent id,
+                    // which the ledger row needs so the async webhook can find it.
+                    await service.ConfirmAsync(intent.Id, new PaymentIntentConfirmOptions
+                    {
+                        PaymentMethod = defaultCard.Id,
+                        OffSession = true
+                    });
+                    return intent.Id;
+                }
+                catch (StripeException ex) when (!IsPermissionDenied(ex))
+                {
+                    throw new PaymentGatewayException(
+                        Describe(ex, "charge saved card"), ex) { PaymentIntentId = intent.Id };
+                }
+            });
 
-        public async Task<GatewayPaymentIntentSession> CreateOnSessionPaymentIntentAsync(
+        public Task<GatewayPaymentIntentSession> CreateOnSessionPaymentIntentAsync(
             string gatewayCustomerId, decimal amount, string currency,
-            string idempotencyKey, IDictionary<string, string> metadata)
-        {
-            try
+            string idempotencyKey, IDictionary<string, string> metadata) =>
+            ExecuteAsync("create retry payment", async client =>
             {
-                var intent = await new PaymentIntentService(_client).CreateAsync(new PaymentIntentCreateOptions
+                var intent = await new PaymentIntentService(client).CreateAsync(new PaymentIntentCreateOptions
                 {
                     Amount = ToMinorUnits(amount),
                     Currency = currency,
@@ -166,23 +165,17 @@ namespace DriveOps.Infrastructure.Payments
                     Metadata = new Dictionary<string, string>(metadata)
                 }, new RequestOptions { IdempotencyKey = idempotencyKey });
 
-                var ephemeralKey = await CreateEphemeralKeyAsync(gatewayCustomerId);
+                var ephemeralKey = await CreateEphemeralKeyAsync(client, gatewayCustomerId);
 
                 return new GatewayPaymentIntentSession(intent.Id, intent.ClientSecret, ephemeralKey, gatewayCustomerId);
-            }
-            catch (StripeException ex)
-            {
-                throw Wrap(ex, "create retry payment");
-            }
-        }
+            });
 
-        public async Task<GatewayRefundResult> RefundAsync(
+        public Task<GatewayRefundResult> RefundAsync(
             string paymentIntentId, decimal? amount, string currency,
-            string idempotencyKey, IDictionary<string, string> metadata)
-        {
-            try
+            string idempotencyKey, IDictionary<string, string> metadata) =>
+            ExecuteAsync("refund payment", async client =>
             {
-                var refund = await new RefundService(_client).CreateAsync(new RefundCreateOptions
+                var refund = await new RefundService(client).CreateAsync(new RefundCreateOptions
                 {
                     PaymentIntent = paymentIntentId,
                     Amount = amount.HasValue ? ToMinorUnits(amount.Value) : null,
@@ -194,12 +187,7 @@ namespace DriveOps.Infrastructure.Payments
                     refund.Id,
                     refund.Amount / 100m,
                     refund.Status ?? "succeeded");
-            }
-            catch (StripeException ex)
-            {
-                throw Wrap(ex, "refund payment");
-            }
-        }
+            });
 
         public GatewayWebhookEvent ConstructWebhookEvent(string rawBody, string signatureHeader, string webhookSecret)
         {
@@ -230,9 +218,44 @@ namespace DriveOps.Infrastructure.Payments
             }
         }
 
-        private async Task<string> CreateEphemeralKeyAsync(string gatewayCustomerId)
+        /// <summary>
+        /// Runs a Stripe operation with the primary key. If Stripe rejects the
+        /// key for a missing permission (HTTP 403), retries once with the
+        /// fallback key (same account). A rejected call was never executed, so
+        /// the retry is safe; callers also pass idempotency keys for mutations.
+        /// </summary>
+        private async Task<T> ExecuteAsync<T>(string operation, Func<StripeClient, Task<T>> action)
         {
-            var key = await new EphemeralKeyService(_client).CreateAsync(new EphemeralKeyCreateOptions
+            try
+            {
+                return await action(Client);
+            }
+            catch (StripeException ex) when (IsPermissionDenied(ex) && HasFallback)
+            {
+                _logger.LogWarning(
+                    "Primary Stripe key lacks permission for '{Operation}' ({Detail}); retrying with the fallback key.",
+                    operation, ex.StripeError?.Message ?? ex.Message);
+                try
+                {
+                    return await action(FallbackClient);
+                }
+                catch (StripeException fallbackEx)
+                {
+                    throw Wrap(fallbackEx, operation);
+                }
+            }
+            catch (StripeException ex)
+            {
+                throw Wrap(ex, operation);
+            }
+        }
+
+        private static bool IsPermissionDenied(StripeException ex) =>
+            (int)ex.HttpStatusCode == 403;
+
+        private async Task<string> CreateEphemeralKeyAsync(StripeClient client, string gatewayCustomerId)
+        {
+            var key = await new EphemeralKeyService(client).CreateAsync(new EphemeralKeyCreateOptions
             {
                 Customer = gatewayCustomerId,
                 // explicit Stripe-Version for the mobile SDK.
@@ -243,6 +266,12 @@ namespace DriveOps.Infrastructure.Payments
 
         private static long ToMinorUnits(decimal amount) =>
             (long)Math.Round(amount * 100m, MidpointRounding.AwayFromZero);
+
+        private string Describe(StripeException ex, string operation)
+        {
+            var detail = ex.StripeError?.Message ?? ex.Message;
+            return $"Stripe failed to {operation}: {detail}";
+        }
 
         private PaymentGatewayException Wrap(StripeException ex, string operation)
         {

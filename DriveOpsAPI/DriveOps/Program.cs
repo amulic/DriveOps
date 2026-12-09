@@ -1,5 +1,6 @@
 using DriveOps.Application.DependencyInjection;
 using DriveOps.Application.Helpers;
+using DriveOps.API.Controllers;
 using DriveOps.Infrastructure.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using System.IdentityModel.Tokens.Jwt;
@@ -16,11 +17,31 @@ if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ConnectionStri
     Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", apiConnection);
 }
 
+// The same .env is consumed by compose (STRIPE_*) and `dotnet run`. Map the
+// shared names onto the configuration keys so the API needs no user-secrets or
+// launcher arguments for Stripe.
+static void AliasEnv(string source, string destination)
+{
+    if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(destination))
+        && Environment.GetEnvironmentVariable(source) is { Length: > 0 } value)
+    {
+        Environment.SetEnvironmentVariable(destination, value);
+    }
+}
+
+AliasEnv("STRIPE_SECRET_KEY", "Stripe__SecretKey");
+AliasEnv("STRIPE_FALLBACK_SECRET_KEY", "Stripe__FallbackSecretKey");
+AliasEnv("STRIPE_WEBHOOK_SECRET", "Stripe__WebhookSecret");
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(options =>
+{
+    // FluentValidation failures -> 400 with field-level messages.
+    options.Filters.Add<ValidationExceptionFilter>();
+});
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
@@ -72,8 +93,10 @@ builder.Services.AddRabbitMq(rabbitHost, rabbitPort, rabbitUser, rabbitPass);
 // DI - Application (Services)
 builder.Services.AddApplication();
 
-// DI - Payments (Stripe gateway + non-secret options; secrets come from user-secrets/env)
-builder.Services.AddPayments(builder.Configuration["Stripe:SecretKey"]);
+// DI - Payments (Stripe gateway + non-secret options; secrets come from .env/env/user-secrets)
+builder.Services.AddPayments(
+    builder.Configuration["Stripe:SecretKey"],
+    builder.Configuration["Stripe:FallbackSecretKey"]);
 builder.Services.AddSingleton(new DriveOps.Application.Services.PaymentServiceOptions
 {
     Currency = builder.Configuration["Stripe:Currency"] ?? "eur",
@@ -84,32 +107,48 @@ builder.Services.AddSingleton(new DriveOps.Application.Services.PaymentServiceOp
 builder.Services.Configure<FareCalculatorOptions>(
     builder.Configuration.GetSection("FareCalculator"));
 var fareSection = builder.Configuration.GetSection("FareCalculator");
+var configuredFareOptions = new FareCalculatorOptions
+{
+    BaseFare = fareSection.GetValue<decimal>("BaseFare", 2.50m),
+    PerKmRate = fareSection.GetValue<decimal>("PerKmRate", 1.50m),
+    PerMinuteRate = fareSection.GetValue<decimal>("PerMinuteRate", 0.25m),
+    PremiumMultiplier = fareSection.GetValue<decimal>("PremiumMultiplier", 1.5m),
+    SharedMultiplier = fareSection.GetValue<decimal>("SharedMultiplier", 0.7m)
+};
 if (fareSection.Exists())
 {
-    FareCalculator.Configure(new FareCalculatorOptions
-    {
-        BaseFare = fareSection.GetValue<decimal>("BaseFare", 2.50m),
-        PerKmRate = fareSection.GetValue<decimal>("PerKmRate", 1.50m),
-        PerMinuteRate = fareSection.GetValue<decimal>("PerMinuteRate", 0.25m),
-        PremiumMultiplier = fareSection.GetValue<decimal>("PremiumMultiplier", 1.5m),
-        SharedMultiplier = fareSection.GetValue<decimal>("SharedMultiplier", 0.7m)
-    });
+    FareCalculator.Configure(configuredFareOptions);
 }
+// Admin-managed fare settings fall back to these appsettings defaults.
+builder.Services.AddSingleton(configuredFareOptions);
 
 // Keycloak
 var keycloakAuthority = builder.Configuration["Keycloak:Authority"];
 // Extra issuers for container-to-container calls (Keycloak reachable as "keycloak:8080"
 // inside compose while clients still receive "localhost:8081" tokens).
 var extraValidIssuers = builder.Configuration.GetSection("Keycloak:ValidIssuers").Get<string[]>() ?? [];
-var validIssuers = new[]
-    {
-        keycloakAuthority,
-        keycloakAuthority?.Replace("localhost", "10.0.2.2")
-    }
-    .Where(issuer => !string.IsNullOrWhiteSpace(issuer))
-    .Concat(extraValidIssuers)
-    .Distinct()
-    .ToArray();
+
+// Tokens can be issued through any host the client used to reach Keycloak: localhost
+// (desktop / adb reverse), the Android emulator loopback alias (10.0.2.2), or the
+// container-network name. Derive the loopback variants from the configured authority
+// so compose's internal authority does not hide the host-facing issuers.
+var validIssuers = new List<string>();
+void AddValidIssuer(string? issuer)
+{
+    if (!string.IsNullOrWhiteSpace(issuer) && !validIssuers.Contains(issuer))
+        validIssuers.Add(issuer!);
+}
+
+AddValidIssuer(keycloakAuthority);
+if (Uri.TryCreate(keycloakAuthority, UriKind.Absolute, out var keycloakAuthorityUri))
+{
+    var realmPath = keycloakAuthorityUri.AbsolutePath.TrimEnd('/');
+    AddValidIssuer($"{keycloakAuthorityUri.Scheme}://localhost:{keycloakAuthorityUri.Port}{realmPath}");
+    AddValidIssuer($"{keycloakAuthorityUri.Scheme}://127.0.0.1:{keycloakAuthorityUri.Port}{realmPath}");
+    AddValidIssuer($"{keycloakAuthorityUri.Scheme}://10.0.2.2:{keycloakAuthorityUri.Port}{realmPath}");
+}
+foreach (var issuer in extraValidIssuers)
+    AddValidIssuer(issuer);
 
 builder.Services.AddAuthentication("Bearer")
    .AddJwtBearer("Bearer", options =>
@@ -125,7 +164,7 @@ builder.Services.AddAuthentication("Bearer")
              ValidateIssuerSigningKey = true,
              // Accept tokens issued via localhost (desktop), the Android emulator loopback
              // alias (mobile dev), and any configured container-network issuers.
-             ValidIssuers = validIssuers,
+              ValidIssuers = validIssuers.ToArray(),
              ClockSkew = TimeSpan.Zero,
              RoleClaimType = System.Security.Claims.ClaimTypes.Role
          };

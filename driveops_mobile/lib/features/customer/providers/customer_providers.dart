@@ -36,13 +36,15 @@ final customerActiveTripProvider = StreamProvider.autoDispose<Trip?>((ref) async
   final repo = ref.watch(tripRepositoryProvider);
 
   Future<Trip?> fetch() async {
+    final now = DateTime.now();
     final trips = await repo.getTripsByCustomer(customer.id, bypassCache: true);
     final active = trips
         .where((t) =>
-            t.tripStatus == TripStatus.requested ||
-            t.tripStatus == TripStatus.assigned ||
-            t.tripStatus == TripStatus.driverEnRoute ||
-            t.tripStatus == TripStatus.inProgress)
+            (t.tripStatus == TripStatus.requested ||
+                t.tripStatus == TripStatus.assigned ||
+                t.tripStatus == TripStatus.driverEnRoute ||
+                t.tripStatus == TripStatus.inProgress) &&
+            (t.scheduledAt == null || !t.scheduledAt!.isAfter(now)))
         .toList()
       ..sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
     return active.isEmpty ? null : active.first;

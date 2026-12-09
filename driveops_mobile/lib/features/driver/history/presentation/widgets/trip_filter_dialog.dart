@@ -79,7 +79,16 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
               decoration: _inputDecoration(),
               items: [
                 const DropdownMenuItem(value: null, child: Text('All statuses')),
-                ...TripStatus.values.map((s) => DropdownMenuItem(
+                // DriverEnRoute and NoDriverAvailable are never assigned by the
+                // server, so they are not offered as history filters.
+                ...const [
+                  TripStatus.requested,
+                  TripStatus.assigned,
+                  TripStatus.inProgress,
+                  TripStatus.completed,
+                  TripStatus.cancelled,
+                  TripStatus.declined,
+                ].map((s) => DropdownMenuItem(
                       value: s,
                       child: Text(_statusLabel(s)),
                     )),

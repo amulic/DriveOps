@@ -102,6 +102,14 @@ class ApiDriverRepository implements DriverRepository {
   }
 
   @override
+  Future<Driver> updateOwnProfile(UpdateOwnDriverProfileRequest request) async {
+    final driver = await _api.updateOwnProfile(request);
+    await _cache.remove(CacheService.driversAll);
+    await _cache.remove(CacheService.driver(driver.id));
+    return driver;
+  }
+
+  @override
   Future<void> suspendDriver(String id) async {
     await _api.suspendDriver(id);
     await _cache.remove(CacheService.driversAll);
@@ -181,6 +189,11 @@ class ApiTripRepository implements TripRepository {
   }
 
   @override
+  Future<List<Trip>> getOpenTrips() async {
+    return _api.getOpenTrips();
+  }
+
+  @override
   Future<Trip> createTrip(CreateTripRequest request) async {
     final trip = await _api.createTrip(request);
     await _cache.remove(CacheService.tripsAll);
@@ -196,6 +209,13 @@ class ApiTripRepository implements TripRepository {
     );
     await _cache.remove(CacheService.tripsAll);
     await _cache.remove(CacheService.trip(tripId));
+    return trip;
+  }
+
+  @override
+  Future<Trip> claimTrip(String tripId) async {
+    final trip = await _api.claimTrip(tripId);
+    await _invalidateTripCaches(trip);
     return trip;
   }
 

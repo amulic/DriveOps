@@ -59,6 +59,24 @@ services:
       KC_HTTP_RELATIVE_PATH: /
     ports:
       - "8081:8080"
+    # The HTTP port opens before --import-realm finishes. Probe the realm
+    # endpoint itself so api/realtime only start once "driveops-dev" exists
+    # (otherwise the first token validation can race the import and 401).
+    # The image has bash + /dev/tcp but no curl/wget.
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1;
+          printf 'GET /realms/driveops-dev HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3;
+          IFS= read -r line <&3;
+          case "$$line" in *" 200 "*) exit 0;; *) exit 1;; esac
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
     depends_on:
       mysql:
         condition: service_healthy
@@ -91,18 +109,23 @@ services:
       Keycloak__AdminClientSecret: ${DRIVEOPS_BACKEND_CLIENT_SECRET}
       Keycloak__ValidIssuers__0: http://localhost:8081/realms/driveops-dev
       Keycloak__ValidIssuers__1: http://keycloak:8080/realms/driveops-dev
+      # Mobile emulator loopback alias + explicit IPv4 loopback.
+      Keycloak__ValidIssuers__2: http://10.0.2.2:8081/realms/driveops-dev
+      Keycloak__ValidIssuers__3: http://127.0.0.1:8081/realms/driveops-dev
       RabbitMQ__HostName: rabbitmq
       RabbitMQ__UserName: guest
       RabbitMQ__Password: ${RABBITMQ_PASSWORD}
       Stripe__SecretKey: ${STRIPE_SECRET_KEY}
+      Stripe__FallbackSecretKey: ${STRIPE_FALLBACK_SECRET_KEY}
       Stripe__WebhookSecret: ${STRIPE_WEBHOOK_SECRET}
     ports:
       - "5032:8080"
+    restart: unless-stopped
     depends_on:
       mysql:
         condition: service_healthy
       keycloak:
-        condition: service_started
+        condition: service_healthy
       rabbitmq:
         condition: service_started
     networks:
@@ -120,13 +143,20 @@ services:
       Keycloak__Authority: http://keycloak:8080/realms/driveops-dev
       Keycloak__ValidIssuers__0: http://localhost:8081/realms/driveops-dev
       Keycloak__ValidIssuers__1: http://keycloak:8080/realms/driveops-dev
+      # Mobile emulator loopback alias + explicit IPv4 loopback.
+      Keycloak__ValidIssuers__2: http://10.0.2.2:8081/realms/driveops-dev
+      Keycloak__ValidIssuers__3: http://127.0.0.1:8081/realms/driveops-dev
       RabbitMQ__HostName: rabbitmq
       RabbitMQ__UserName: guest
       RabbitMQ__Password: ${RABBITMQ_PASSWORD}
+      Api__BaseUrl: http://api:8080
     ports:
       - "5033:8080"
+    restart: unless-stopped
     depends_on:
       mysql:
+        condition: service_healthy
+      keycloak:
         condition: service_healthy
       rabbitmq:
         condition: service_started

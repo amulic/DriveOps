@@ -26,8 +26,10 @@ class AuthResult {
 
   const AuthResult({required this.success, this.tokens, this.error});
 
-  factory AuthResult.success(AuthTokens tokens) => AuthResult(success: true, tokens: tokens);
-  factory AuthResult.failure(String error) => AuthResult(success: false, error: error);
+  factory AuthResult.success(AuthTokens tokens) =>
+      AuthResult(success: true, tokens: tokens);
+  factory AuthResult.failure(String error) =>
+      AuthResult(success: false, error: error);
 }
 
 /// Keycloak PKCE auth for the mobile app via flutter_appauth
@@ -44,19 +46,30 @@ class AuthService {
 
   bool _isLoggingIn = false;
 
+  // Shared across every AuthService instance (the app creates several) so a
+  // burst of 401s performs ONE refresh instead of racing on secure storage.
+  static Future<AuthTokens?>? _refreshInFlight;
+
+  // Set only when Keycloak definitively rejects the refresh token (revoked
+  // session). Transient network/discovery errors keep the tokens and leave this
+  // false, so a blip never forces a re-login.
+  static bool sessionInvalidated = false;
+
   AuthService()
-      : _secureStorage = const FlutterSecureStorage(
-          aOptions: AndroidOptions(),
-        ),
-        _appAuth = const FlutterAppAuth();
+    : _secureStorage = const FlutterSecureStorage(aOptions: AndroidOptions()),
+      _appAuth = const FlutterAppAuth();
 
   bool get isLoggingIn => _isLoggingIn;
 
   Future<AuthResult> login() async {
     if (_isLoggingIn) {
-      return const AuthResult(success: false, error: 'Login already in progress');
+      return const AuthResult(
+        success: false,
+        error: 'Login already in progress',
+      );
     }
     _isLoggingIn = true;
+    sessionInvalidated = false;
 
     try {
       final result = await _appAuth.authorizeAndExchangeCode(
@@ -78,7 +91,8 @@ class AuthService {
         accessToken: result.accessToken!,
         refreshToken: result.refreshToken ?? '',
         idToken: result.idToken ?? '',
-        expiresAt: result.accessTokenExpirationDateTime ??
+        expiresAt:
+            result.accessTokenExpirationDateTime ??
             DateTime.now().add(const Duration(minutes: 15)),
       );
 
@@ -93,12 +107,21 @@ class AuthService {
 
   Future<void> _storeTokens(AuthTokens tokens) async {
     await _secureStorage.write(key: _accessTokenKey, value: tokens.accessToken);
-    await _secureStorage.write(key: _refreshTokenKey, value: tokens.refreshToken);
+    await _secureStorage.write(
+      key: _refreshTokenKey,
+      value: tokens.refreshToken,
+    );
     await _secureStorage.write(key: _idTokenKey, value: tokens.idToken);
-    await _secureStorage.write(key: _expiresAtKey, value: tokens.expiresAt.toIso8601String());
+    await _secureStorage.write(
+      key: _expiresAtKey,
+      value: tokens.expiresAt.toIso8601String(),
+    );
   }
 
-  Future<AuthTokens?> refreshToken() async {
+  Future<AuthTokens?> refreshToken() => _refreshInFlight ??= _performRefresh()
+      .whenComplete(() => _refreshInFlight = null);
+
+  Future<AuthTokens?> _performRefresh() async {
     try {
       final refreshToken = await _secureStorage.read(key: _refreshTokenKey);
       if (refreshToken == null || refreshToken.isEmpty) return null;
@@ -107,30 +130,45 @@ class AuthService {
         TokenRequest(
           KeycloakConfig.clientId,
           KeycloakConfig.redirectUri,
-          issuer: KeycloakConfig.authority,
+          // Skip OIDC discovery on the hot refresh path: a transient discovery
+          // failure must not be mistaken for an expired session.
+          serviceConfiguration: AuthorizationServiceConfiguration(
+            authorizationEndpoint: KeycloakConfig.authUrl,
+            tokenEndpoint: KeycloakConfig.tokenUrl,
+            endSessionEndpoint: KeycloakConfig.endSessionUrl,
+          ),
           refreshToken: refreshToken,
           grantType: GrantType.refreshToken,
           allowInsecureConnections: true,
         ),
       );
 
-      if (result.accessToken == null) {
-        await clearTokens();
-        return null;
-      }
+      if (result.accessToken == null) return null;
 
       final tokens = AuthTokens(
         accessToken: result.accessToken!,
         refreshToken: result.refreshToken ?? refreshToken,
         idToken: result.idToken ?? '',
-        expiresAt: result.accessTokenExpirationDateTime ??
+        expiresAt:
+            result.accessTokenExpirationDateTime ??
             DateTime.now().add(const Duration(minutes: 15)),
       );
 
       await _storeTokens(tokens);
+      sessionInvalidated = false;
       return tokens;
+    } on FlutterAppAuthPlatformException catch (e) {
+      // Only a definitive OAuth rejection ends the session; network, timeout
+      // and discovery errors keep the tokens so a later retry can recover.
+      final error = e.platformErrorDetails.error;
+      if (error == FlutterAppAuthOAuthError.invalidGrant ||
+          error == 'invalid_token') {
+        sessionInvalidated = true;
+        await clearTokens();
+      }
+      return null;
     } catch (_) {
-      await clearTokens();
+      // Transient failure: keep the session.
       return null;
     }
   }
@@ -142,7 +180,9 @@ class AuthService {
     final expiresAt = DateTime.tryParse(expiresAtStr);
     if (expiresAt == null) return null;
 
-    if (DateTime.now().isAfter(expiresAt.subtract(const Duration(minutes: 1)))) {
+    if (DateTime.now().isAfter(
+      expiresAt.subtract(const Duration(minutes: 1)),
+    )) {
       final tokens = await refreshToken();
       return tokens?.accessToken;
     }
@@ -160,7 +200,9 @@ class AuthService {
     try {
       final parts = token.split('.');
       if (parts.length != 3) return null;
-      final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+      final payload = utf8.decode(
+        base64Url.decode(base64Url.normalize(parts[1])),
+      );
       final data = jsonDecode(payload) as Map<String, dynamic>;
       final sub = data['sub'] as String?;
       if (sub != null) {
@@ -175,6 +217,7 @@ class AuthService {
   Future<void> logout() async {
     final idToken = await _secureStorage.read(key: _idTokenKey);
     await clearTokens();
+    sessionInvalidated = false;
 
     if (idToken == null || idToken.isEmpty) return;
 

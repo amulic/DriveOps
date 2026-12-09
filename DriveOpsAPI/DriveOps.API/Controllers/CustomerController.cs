@@ -19,6 +19,17 @@ namespace DriveOps.API.Controllers
             _customerService = customerService;
         }
 
+        [HttpGet]
+        [Authorize(Roles = "admin,dispatcher")]
+        public async Task<IActionResult> GetAllCustomers(
+            [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+        {
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+            var result = await _customerService.GetCustomersAsync(page, pageSize);
+            return Ok(result.MapPage(c => c.ToResponse()));
+        }
+
         [HttpGet("{id:guid}")]
         public async Task<IActionResult> GetCustomerById(Guid id)
         {
@@ -53,6 +64,12 @@ namespace DriveOps.API.Controllers
             // DefaultMapInboundClaims = false keeps the claim name as "sub".
             if (request.KeycloakId != User.GetKeycloakId())
                 return StatusCode(403, new { message = "You can only create a customer profile for your own account." });
+
+            // Idempotent: an existing profile is returned as-is rather than
+            // creating a duplicate (which the unique KeycloakId index rejects).
+            var existing = await _customerService.GetCustomerByKeycloakIdAsync(request.KeycloakId);
+            if (existing != null)
+                return Ok(existing.ToResponse());
 
             var customer = await _customerService.CreateCustomerAsync(request.ToApplicationDto());
             return CreatedAtAction(nameof(GetCustomerById), new { id = customer.Id }, customer.ToResponse());

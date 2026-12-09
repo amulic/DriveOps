@@ -65,7 +65,7 @@ class _RecommendedDriversSectionState extends ConsumerState<RecommendedDriversSe
           data: (drivers) {
             if (drivers.isEmpty) {
               return const Text(
-                'No available drivers nearby.',
+                'No available drivers within 20 km.',
                 style: TextStyle(color: Colors.white54, fontSize: 13),
               );
             }
@@ -166,6 +166,8 @@ class _DriverCard extends StatelessWidget {
                       _meta(Icons.route, '${driver.totalTrips} trips'),
                     if (driver.vehiclePlate != null)
                       _meta(Icons.directions_car, driver.vehiclePlate!),
+                    if (driver.isFallback)
+                      _meta(Icons.alt_route, 'fallback'),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -218,7 +220,11 @@ class _DriverCard extends StatelessWidget {
         : 'no GPS';
     final rating = '${((d.ratingScore ?? 0) * 100).round()}% rating '
         '(${(d.rating ?? 5).toStringAsFixed(1)}★)';
-    return 'Why: $proximity · $rating → score ${d.score.toStringAsFixed(2)}';
+    final history = '${(d.historicalScore * 100).round()}% history';
+    final availability = '${(d.workingHoursScore * 100).round()}% availability';
+    final dispatcher = '${(d.dispatcherPreferenceScore * 100).round()}% dispatcher';
+    return 'Why: $proximity · $rating · $history · $availability · $dispatcher '
+        '→ score ${d.score.toStringAsFixed(2)}';
   }
 
   Widget _meta(IconData icon, String text) {

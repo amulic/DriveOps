@@ -11,6 +11,7 @@ class CreateTripRequest {
   final String dropoffAddress;
   final int? paymentMethod;
   final String? specialInstructions;
+  final DateTime? scheduledAt;
 
   const CreateTripRequest({
     required this.customerId,
@@ -23,6 +24,7 @@ class CreateTripRequest {
     required this.dropoffAddress,
     this.paymentMethod,
     this.specialInstructions,
+    this.scheduledAt,
   });
 
   Map<String, dynamic> toJson() {
@@ -37,6 +39,7 @@ class CreateTripRequest {
       'dropoffAddress': dropoffAddress,
       if (paymentMethod != null) 'paymentMethod': paymentMethod,
       if (specialInstructions != null) 'specialInstructions': specialInstructions,
+      if (scheduledAt != null) 'scheduledAt': scheduledAt!.toUtc().toIso8601String(),
     };
   }
 }
