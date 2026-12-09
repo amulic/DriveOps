@@ -16,7 +16,8 @@ namespace DriveOps.Application.DTOs
         public string? FirstName { get; set; }
         public string? LastName { get; set; }
         public string TemporaryPassword { get; set; } = null!;
-        public List<string> Roles { get; set; } = [];
+        // A DriveOps account has exactly one application role.
+        public string Role { get; set; } = null!;
     }
 
     public class UpdateAccountDto
@@ -29,7 +30,8 @@ namespace DriveOps.Application.DTOs
 
     public class SetAccountRolesDto
     {
-        public List<string> Roles { get; set; } = [];
+        // Single role selection: assigning this replaces the account's app role.
+        public string Role { get; set; } = null!;
     }
 
     public class ResetAccountPasswordDto

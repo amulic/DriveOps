@@ -202,7 +202,7 @@ namespace DriveOps.API.Controllers
         // KeycloakAdminService throws InvalidOperationException on non-success admin/token
         // responses; HttpRequestException = Keycloak unreachable; TaskCanceledException = timeout.
         private static bool IsKeycloakFailure(Exception ex) =>
-            ex is InvalidOperationException or HttpRequestException or TaskCanceledException;
+            ex is KeycloakAdminException or InvalidOperationException or HttpRequestException or TaskCanceledException;
 
         private IActionResult KeycloakError(Exception ex) =>
             StatusCode(502, new { message = $"Keycloak admin service error: {ex.Message}" });

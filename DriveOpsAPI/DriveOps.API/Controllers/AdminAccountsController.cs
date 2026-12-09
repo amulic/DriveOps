@@ -107,13 +107,13 @@ namespace DriveOps.API.Controllers
         {
             await _rolesValidator.ValidateAndThrowAsync(dto);
 
-            var normalized = dto.Roles.Select(r => r.ToLowerInvariant()).ToHashSet();
-            if (IsSelf(id) && !normalized.Contains("admin"))
+            var normalized = dto.Role?.Trim().ToLowerInvariant();
+            if (IsSelf(id) && normalized != "admin")
                 return BadRequest(new { message = "You cannot remove your own admin role." });
 
             try
             {
-                return Ok(await _accounts.SetRolesAsync(id, dto.Roles));
+                return Ok(await _accounts.SetRolesAsync(id, dto.Role!));
             }
             catch (KeyNotFoundException ex)
             {
@@ -153,7 +153,7 @@ namespace DriveOps.API.Controllers
             string.Equals(accountId, User.GetKeycloakId()?.ToString(), StringComparison.OrdinalIgnoreCase);
 
         private static bool IsKeycloakFailure(Exception ex) =>
-            ex is InvalidOperationException or HttpRequestException or TaskCanceledException;
+            ex is KeycloakAdminException or InvalidOperationException or HttpRequestException or TaskCanceledException;
 
         private IActionResult KeycloakError(Exception ex) =>
             StatusCode(502, new { message = $"Keycloak admin service error: {ex.Message}" });

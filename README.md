@@ -45,7 +45,10 @@ Skripta redom diže: Docker infra → čeka Keycloak realm → pokušava `stripe
 
 ```powershell
 cd DriveOpsAPI
-docker compose up -d
+# --build je potreban prvi put i nakon svake promjene API/Realtime koda;
+# bez njega compose koristi postojeće image-e. Keycloak healthcheck sada
+# čeka da se realm "driveops-dev" uveze prije nego krenu api/realtime.
+docker compose up -d --build
 
 dotnet run --project DriveOps/            # :5032
 dotnet run --project ..\DriveOpsRealtime\DriveOpsRealtime/   # :5033
@@ -58,6 +61,28 @@ flutter run --dart-define=API_HOST=localhost
 # pk_test_... publishable key je ugrađen po defaultu;
 # --dart-define=STRIPE_PUBLISHABLE_KEY=... koristite samo za rotaciju
 ```
+
+### 2.3.1 Release build (APK / Windows EXE)
+
+```powershell
+cd driveops_management
+flutter build windows --release       # build\windows\x64\runner\Release\
+
+cd ..\driveops_mobile
+# Emulator: bez dart-define → 10.0.2.2 (alias za host loopback).
+flutter build apk --release            # build\app\outputs\flutter-apk\app-release.apk
+
+# Fizički uređaj preko USB: adb reverse + localhost u build.
+adb reverse tcp:8081 tcp:8081
+adb reverse tcp:5032 tcp:5032
+adb reverse tcp:5033 tcp:5033
+flutter build apk --release --dart-define=API_HOST=localhost
+```
+
+> Release APK podrazumijeva `10.0.2.2` i radi na standardnom Android emulatoru.
+> Docker compose prihvaća izdavaoca tokena za `localhost`, `127.0.0.1`,
+> `10.0.2.2:8081` i `keycloak:8080`, pa emulator ne treba dodatnu konfiguraciju.
+> Za fizički uređaj obavezno `--dart-define=API_HOST=localhost` uz `adb reverse`.
 
 ### 2.4 Adrese za provjeru
 
@@ -500,7 +525,8 @@ Trenutno postoji samo smoke test u `driveops_management/test/widget_test.dart` (
 |---|---|
 | Login ne radi odmah nakon `up` | Keycloak još importa realm (~30 s); čekajte `/realms/driveops-dev` |
 | `403` na role endpointu | token bez `realm_access` (npr. `admin-cli`) |
-| Mobile ne vidi API | fizički uređaj: `adb reverse` (8081/5032/5033); emulator: `10.0.2.2` |
+| Mobile ne vidi API | fizički uređaj: `adb reverse` (8081/5032/5033) + `--dart-define=API_HOST=localhost`; emulator: release APK već koristi `10.0.2.2` (vidi 2.3.1) |
 | Stripe webhook ne radi | webhook je opcionalan; za async reconciliation pokrenite `stripe listen` i postavite `STRIPE_WEBHOOK_SECRET` prije starta API-ja |
 | Prazni podaci | `docker compose down -v` pa ponovno `up` (seed se ne izvršava ako podaci postoje) |
 | Defect/notification lista prazna | event nije prošao kroz RabbitMQ; provjerite UI i logove Realtimea |
+| Promjena role vraća 409 / `GET /roles/*` 403 | `driveops-backend` service account nema `view-realm`; pokrenite `pwsh DriveOpsAPI/keycloak/enable-backend-service-account.ps1` (idempotentno) |

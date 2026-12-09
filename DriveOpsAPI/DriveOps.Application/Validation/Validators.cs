@@ -215,9 +215,10 @@ public class CreateAccountDtoValidator : AbstractValidator<CreateAccountDto>
             .When(x => !string.IsNullOrWhiteSpace(x.Email));
         RuleFor(x => x.TemporaryPassword)
             .NotEmpty().MinimumLength(8).MaximumLength(128);
-        RuleForEach(x => x.Roles)
-            .Must(r => AllowedRoles.Contains(r.ToLowerInvariant()))
-            .WithMessage($"Roles must be a subset of: {string.Join(", ", AllowedRoles)}.");
+        RuleFor(x => x.Role)
+            .NotEmpty()
+            .Must(r => !string.IsNullOrWhiteSpace(r) && AllowedRoles.Contains(r.ToLowerInvariant()))
+            .WithMessage($"Role must be one of: {string.Join(", ", AllowedRoles)}.");
     }
 }
 
@@ -240,9 +241,10 @@ public class SetAccountRolesDtoValidator : AbstractValidator<SetAccountRolesDto>
 
     public SetAccountRolesDtoValidator()
     {
-        RuleForEach(x => x.Roles)
-            .Must(r => AllowedRoles.Contains(r.ToLowerInvariant()))
-            .WithMessage($"Roles must be a subset of: {string.Join(", ", AllowedRoles)}.");
+        RuleFor(x => x.Role)
+            .NotEmpty()
+            .Must(r => !string.IsNullOrWhiteSpace(r) && AllowedRoles.Contains(r.ToLowerInvariant()))
+            .WithMessage($"Role must be one of: {string.Join(", ", AllowedRoles)}.");
     }
 }
 

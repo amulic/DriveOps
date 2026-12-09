@@ -4,15 +4,15 @@ class CreateAccountPayload {
   final String? firstName;
   final String? lastName;
   final String temporaryPassword;
-  final List<String> roles;
+  final String role;
 
   const CreateAccountPayload({
     required this.username,
     required this.temporaryPassword,
+    required this.role,
     this.email,
     this.firstName,
     this.lastName,
-    this.roles = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -21,7 +21,7 @@ class CreateAccountPayload {
         if (firstName != null && firstName!.isNotEmpty) 'firstName': firstName,
         if (lastName != null && lastName!.isNotEmpty) 'lastName': lastName,
         'temporaryPassword': temporaryPassword,
-        'roles': roles,
+        'role': role,
       };
 }
 

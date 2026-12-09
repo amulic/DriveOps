@@ -1,6 +1,9 @@
 # Enables the driveops-backend service account on a RUNNING Keycloak instance and grants it
 # the realm-management roles needed by the DriveOpsAPI KeycloakAdminService
-# (view-users + manage-users). Idempotent — safe to re-run.
+# (view-users + manage-users + view-realm). Idempotent — safe to re-run.
+#
+# view-realm is required to resolve realm roles by name (GET /roles/{name}) when
+# assigning/removing a user's role; without it Keycloak returns 403 and role changes fail.
 #
 # Usage:
 #   pwsh enable-backend-service-account.ps1
@@ -60,7 +63,9 @@ function Invoke-AdminPut {
 
 function Invoke-AdminPost {
     param([string]$Token, [string]$Path, [psobject]$Body)
-    $json = $Body | ConvertTo-Json -Depth 20
+    # -InputObject (not the pipeline) keeps a single-element array as JSON [ ... ];
+    # the pipeline unwraps it to a bare object, which Keycloak rejects ("Cannot parse the JSON").
+    $json = ConvertTo-Json -InputObject $Body -Depth 20
     Invoke-RestMethod -Method Post -Uri "$BaseUrl/admin/realms/$Realm/$Path" `
         -Headers @{ Authorization = "Bearer $Token" } -ContentType "application/json" -Body $json | Out-Null
 }
@@ -99,7 +104,7 @@ if (-not $users -or $users.Count -eq 0) {
 $serviceAccountUserId = $users[0].id
 Write-Host "[3/5] Service account user found ($serviceAccountUserId)."
 
-# 4. Grant realm-management view-users + manage-users (idempotent).
+# 4. Grant realm-management view-users + manage-users + view-realm (idempotent).
 $realmMgmtClients = Invoke-AdminGet -Token $adminToken -Path "clients?clientId=realm-management"
 if (-not $realmMgmtClients -or $realmMgmtClients.Count -eq 0) {
     throw "'realm-management' client not found in realm '$Realm'."
@@ -108,7 +113,7 @@ $realmMgmtClientId = $realmMgmtClients[0].id
 
 $assignedRoles = @(Invoke-AdminGet -Token $adminToken -Path "users/$serviceAccountUserId/role-mappings/clients/$realmMgmtClientId")
 $rolesToAssign = @()
-foreach ($roleName in @("view-users", "manage-users")) {
+foreach ($roleName in @("view-users", "manage-users", "view-realm")) {
     if ($assignedRoles | Where-Object { $_.name -eq $roleName }) {
         Write-Host "      Role '$roleName' already assigned."
         continue
@@ -129,5 +134,8 @@ $ccToken = (Invoke-RestMethod -Method Post -Uri "$BaseUrl/realms/$Realm/protocol
         -ContentType "application/x-www-form-urlencoded" -Body $ccBody).access_token
 $probe = Invoke-RestMethod -Method Get -Uri "$BaseUrl/admin/realms/$Realm/users?username=$serviceAccountUsername&exact=true" `
     -Headers @{ Authorization = "Bearer $ccToken" }
-Write-Host "[5/5] Self-test passed: service-account token can search users ($(@($probe).Count) result(s))."
-Write-Host "== Done. DriveOpsAPI can now manage driver roles via its KeycloakAdminService. =="
+# view-realm probe: reading a realm role by name must succeed (otherwise role changes 403).
+$roleProbe = Invoke-RestMethod -Method Get -Uri "$BaseUrl/admin/realms/$Realm/roles/customer" `
+    -Headers @{ Authorization = "Bearer $ccToken" }
+Write-Host "[5/5] Self-test passed: service-account token can search users ($(@($probe).Count) result(s)) and read realm roles ($($roleProbe.name))."
+Write-Host "== Done. DriveOpsAPI can now manage user roles via its KeycloakAdminService. =="

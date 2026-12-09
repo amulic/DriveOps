@@ -36,15 +36,14 @@ namespace DriveOps.Application.Services
 
         public async Task<AccountDto> CreateAccountAsync(CreateAccountDto dto, CancellationToken cancellationToken = default)
         {
-            var roles = NormalizeRoles(dto.Roles);
+            var role = NormalizeRole(dto.Role);
 
             var user = await _keycloak.CreateUserAsync(
                 dto.Username, dto.Email, dto.FirstName, dto.LastName, dto.TemporaryPassword);
 
-            foreach (var role in roles)
-                await _keycloak.AssignRealmRoleAsync(user.Id, role);
+            await _keycloak.AssignRealmRoleAsync(user.Id, role);
 
-            return ToDto(user.Id, user.Username, user.Email, user.FirstName, user.LastName, true, roles);
+            return ToDto(user.Id, user.Username, user.Email, user.FirstName, user.LastName, true, [role]);
         }
 
         public async Task<AccountDto> UpdateAccountAsync(string accountId, UpdateAccountDto dto, CancellationToken cancellationToken = default)
@@ -62,23 +61,24 @@ namespace DriveOps.Application.Services
             return ToDto(user.Id, user.Username, user.Email, user.FirstName, user.LastName, user.Enabled, roles);
         }
 
-        public async Task<AccountDto> SetRolesAsync(string accountId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+        public async Task<AccountDto> SetRolesAsync(string accountId, string role, CancellationToken cancellationToken = default)
         {
-            var desired = NormalizeRoles(roles);
+            var target = NormalizeRole(role);
             var current = await _keycloak.GetUserRealmRolesAsync(accountId);
 
             // Keep the driver role while a local driver profile is linked to the account.
-            if (current.Contains("driver") && !desired.Contains("driver")
+            if (current.Contains("driver") && target != "driver"
                 && Guid.TryParse(accountId, out var keycloakGuid)
                 && await _driverRepository.GetByKeycloakIdAsync(keycloakGuid) != null)
                 throw new InvalidOperationException(
                     "This account has a linked driver profile; suspend or retire the driver instead of removing the driver role.");
 
-            foreach (var role in AppRoles.Where(r => current.Contains(r) && !desired.Contains(r)))
-                await _keycloak.RemoveRealmRoleAsync(accountId, role);
+            // Single-role invariant: drop every other app role, then ensure the target is set.
+            foreach (var existing in AppRoles.Where(r => r != target && current.Contains(r)))
+                await _keycloak.RemoveRealmRoleAsync(accountId, existing);
 
-            foreach (var role in desired.Where(r => !current.Contains(r)))
-                await _keycloak.AssignRealmRoleAsync(accountId, role);
+            if (!current.Contains(target))
+                await _keycloak.AssignRealmRoleAsync(accountId, target);
 
             var user = await _keycloak.GetUserByIdAsync(accountId)
                 ?? throw new KeyNotFoundException($"Account {accountId} not found.");
@@ -90,19 +90,12 @@ namespace DriveOps.Application.Services
         public Task ResetPasswordAsync(string accountId, string temporaryPassword, CancellationToken cancellationToken = default)
             => _keycloak.ResetPasswordAsync(accountId, temporaryPassword);
 
-        private static List<string> NormalizeRoles(IEnumerable<string> roles)
+        private static string NormalizeRole(string? role)
         {
-            var normalized = roles
-                .Where(r => !string.IsNullOrWhiteSpace(r))
-                .Select(r => r.Trim().ToLowerInvariant())
-                .Distinct()
-                .ToList();
-
-            var invalid = normalized.Where(r => !AppRoles.Contains(r)).ToList();
-            if (invalid.Count > 0)
+            var normalized = (role ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(normalized) || !AppRoles.Contains(normalized))
                 throw new InvalidOperationException(
-                    $"Unknown role(s): {string.Join(", ", invalid)}. Allowed: {string.Join(", ", AppRoles)}.");
-
+                    $"Unknown role '{role}'. Allowed: {string.Join(", ", AppRoles)}.");
             return normalized;
         }
 

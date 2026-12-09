@@ -56,15 +56,15 @@ class _AdminAccountsScreenState extends ConsumerState<AdminAccountsScreen> {
   }
 
   Future<void> _editRoles(AdminAccount account) async {
-    final roles = await showDialog<List<String>>(
+    final role = await showDialog<String>(
       context: context,
-      builder: (_) => _RolesDialog(account: account),
+      builder: (_) => _RoleDialog(account: account),
     );
-    if (roles == null) return;
+    if (role == null) return;
     try {
-      await ref.read(adminApiServiceProvider).setRoles(account.id, roles);
+      await ref.read(adminApiServiceProvider).setRoles(account.id, role);
       _refresh();
-      _snack('Roles updated for ${account.username}');
+      _snack('Role updated for ${account.username}');
     } catch (e) {
       _snack(_errorMessage(e), isError: true);
     }
@@ -343,7 +343,7 @@ class _CreateAccountDialogState extends ConsumerState<_CreateAccountDialog> {
   final _lastName = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  final _roles = <String>{'dispatcher'};
+  String _role = 'dispatcher';
   bool _saving = false;
   String? _error;
 
@@ -371,7 +371,7 @@ class _CreateAccountDialogState extends ConsumerState<_CreateAccountDialog> {
               lastName: _lastName.text.trim(),
               email: _email.text.trim(),
               temporaryPassword: _password.text,
-              roles: _roles.toList(),
+              role: _role,
             ),
           );
       if (mounted) Navigator.of(context).pop(account);
@@ -413,23 +413,13 @@ class _CreateAccountDialogState extends ConsumerState<_CreateAccountDialog> {
                 const SizedBox(height: 16),
                 const Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('Roles',
+                  child: Text('Role',
                       style: TextStyle(color: Colors.white54, fontSize: 12)),
                 ),
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  children: _appRoles
-                      .map((role) => FilterChip(
-                            label: Text(role),
-                            selected: _roles.contains(role),
-                            onSelected: (selected) => setState(() {
-                              selected
-                                  ? _roles.add(role)
-                                  : _roles.remove(role);
-                            }),
-                          ))
-                      .toList(),
+                _RoleDropdown(
+                  value: _role,
+                  onChanged: (value) => setState(() => _role = value),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
@@ -491,36 +481,84 @@ class _CreateAccountDialogState extends ConsumerState<_CreateAccountDialog> {
   }
 }
 
-class _RolesDialog extends StatefulWidget {
-  final AdminAccount account;
+class _RoleDropdown extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onChanged;
 
-  const _RolesDialog({required this.account});
+  const _RoleDropdown({required this.value, required this.onChanged});
 
   @override
-  State<_RolesDialog> createState() => _RolesDialogState();
+  Widget build(BuildContext context) {
+    final current = _appRoles.contains(value) ? value : _appRoles.first;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF252538),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: current,
+          isExpanded: true,
+          dropdownColor: const Color(0xFF252538),
+          style: const TextStyle(color: Colors.white),
+          icon: const Icon(Icons.expand_more, color: Colors.white54),
+          items: _appRoles
+              .map((role) => DropdownMenuItem<String>(
+                    value: role,
+                    child: Text(role),
+                  ))
+              .toList(),
+          onChanged: (selected) {
+            if (selected != null) onChanged(selected);
+          },
+        ),
+      ),
+    );
+  }
 }
 
-class _RolesDialogState extends State<_RolesDialog> {
-  late final Set<String> _roles = widget.account.roles.toSet();
+class _RoleDialog extends StatefulWidget {
+  final AdminAccount account;
+
+  const _RoleDialog({required this.account});
+
+  @override
+  State<_RoleDialog> createState() => _RoleDialogState();
+}
+
+class _RoleDialogState extends State<_RoleDialog> {
+  late String _role = widget.account.roles.isNotEmpty
+      ? _appRoles.firstWhere(
+          (r) => r == widget.account.roles.first,
+          orElse: () => 'customer',
+        )
+      : 'customer';
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: const Color(0xFF1A1A2E),
-      title: Text('Roles — ${widget.account.username}',
+      title: Text('Role — ${widget.account.username}',
           style: const TextStyle(color: Colors.white, fontSize: 18)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: _appRoles
-            .map((role) => CheckboxListTile(
-                  value: _roles.contains(role),
-                  title: Text(role, style: const TextStyle(color: Colors.white)),
-                  activeColor: const Color(0xFF3B82F6),
-                  onChanged: (checked) => setState(() {
-                    checked == true ? _roles.add(role) : _roles.remove(role);
-                  }),
-                ))
-            .toList(),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Each account has exactly one role. Selecting a new role replaces the current one.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+            _RoleDropdown(
+              value: _role,
+              onChanged: (value) => setState(() => _role = value),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
@@ -528,7 +566,7 @@ class _RolesDialogState extends State<_RolesDialog> {
           child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(_roles.toList()),
+          onPressed: () => Navigator.of(context).pop(_role),
           child: const Text('Save'),
         ),
       ],

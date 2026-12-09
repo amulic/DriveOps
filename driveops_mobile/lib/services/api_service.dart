@@ -26,8 +26,6 @@ class _AuthInterceptor extends Interceptor {
   final Dio _dio;
   final AuthService _authService = AuthService();
 
-  Future<AuthTokens?>? _refreshInFlight;
-
   _AuthInterceptor(this._ref, this._dio);
 
   @override
@@ -46,9 +44,10 @@ class _AuthInterceptor extends Interceptor {
   void onError(DioException error, ErrorInterceptorHandler handler) async {
     final alreadyRetried = error.requestOptions.extra[_retriedKey] == true;
 
-    // One refresh + one retry only. A second 401 means the session itself is
-    // invalid (expired/revoked token or an issuer the API rejects), so stop
-    // looping and send the user back to login with a clear state.
+    // Refresh once and retry. Only a definitive rejection (revoked refresh
+    // token, or a freshly minted token still getting 401) ends the session;
+    // transient refresh/network failures keep the tokens so a network blip
+    // never forces an unexpected re-login.
     if (error.response?.statusCode == 401 && !alreadyRetried) {
       final refreshed = await _refreshOnce();
       if (refreshed != null) {
@@ -60,26 +59,26 @@ class _AuthInterceptor extends Interceptor {
           if (retryResponse.statusCode != 401) {
             return handler.resolve(retryResponse);
           }
+          // A freshly minted token was rejected -> the session is genuinely dead.
+          await _expire();
         } catch (_) {
-          // Fall through to the forced logout below.
+          // Transient failure on the retry: keep the session.
         }
+      } else if (AuthService.sessionInvalidated) {
+        // Refresh was definitively rejected (revoked). Transient refresh
+        // failures leave the tokens intact, so they never force a re-login.
+        await _expire();
       }
-
-      await _ref
-          .read(authProvider.notifier)
-          .expireSession(
-            'Your session is no longer valid. Please sign in again.',
-          );
     }
     return handler.next(error);
   }
 
-  Future<AuthTokens?> _refreshOnce() {
-    // Concurrent 401s share one refresh call instead of stampeding Keycloak.
-    return _refreshInFlight ??= _authService.refreshToken().whenComplete(
-      () => _refreshInFlight = null,
-    );
-  }
+  Future<void> _expire() => _ref
+      .read(authProvider.notifier)
+      .expireSession('Your session is no longer valid. Please sign in again.');
+
+  // AuthService.refreshToken() is globally single-flight (shared static).
+  Future<AuthTokens?> _refreshOnce() => _authService.refreshToken();
 
   Future<Response> _retryRequest(
     RequestOptions requestOptions,

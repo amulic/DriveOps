@@ -36,10 +36,10 @@ class AdminApiService {
     return AdminAccount.fromJson(response.data as Map<String, dynamic>);
   }
 
-  Future<AdminAccount> setRoles(String id, List<String> roles) async {
+  Future<AdminAccount> setRoles(String id, String role) async {
     final response = await _api.put(
       '/api/admin/accounts/$id/roles',
-      data: {'roles': roles},
+      data: {'role': role},
     );
     return AdminAccount.fromJson(response.data as Map<String, dynamic>);
   }
