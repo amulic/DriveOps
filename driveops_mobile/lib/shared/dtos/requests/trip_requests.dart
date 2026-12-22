@@ -1,4 +1,4 @@
-﻿import 'package:driveops_mobile/shared/models/route_point.dart';
+import 'package:driveops_mobile/shared/models/route_point.dart';
 
 class CreateTripRequest {
   final String customerId;
@@ -38,8 +38,10 @@ class CreateTripRequest {
       'dropoffLongitude': dropoffLongitude,
       'dropoffAddress': dropoffAddress,
       if (paymentMethod != null) 'paymentMethod': paymentMethod,
-      if (specialInstructions != null) 'specialInstructions': specialInstructions,
-      if (scheduledAt != null) 'scheduledAt': scheduledAt!.toUtc().toIso8601String(),
+      if (specialInstructions != null)
+        'specialInstructions': specialInstructions,
+      if (scheduledAt != null)
+        'scheduledAt': scheduledAt!.toUtc().toIso8601String(),
     };
   }
 }
@@ -88,7 +90,8 @@ class TripEstimateResponse {
       distanceKm: (json['distanceKm'] as num).toDouble(),
       durationMinutes: json['durationMinutes'] as int,
       estimatedFare: (json['estimatedFare'] as num).toDouble(),
-      routePoints: (json['routePoints'] as List<dynamic>?)
+      routePoints:
+          (json['routePoints'] as List<dynamic>?)
               ?.map((e) => RoutePoint.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [],
@@ -100,25 +103,33 @@ class AssignDriverRequest {
   final String driverId;
   final String vehicleId;
 
-  const AssignDriverRequest({
-    required this.driverId,
-    required this.vehicleId,
-  });
+  const AssignDriverRequest({required this.driverId, required this.vehicleId});
 
   Map<String, dynamic> toJson() {
-    return {
-      'driverId': driverId,
-      'vehicleId': vehicleId,
-    };
+    return {'driverId': driverId, 'vehicleId': vehicleId};
   }
+}
+
+enum DistanceSource {
+  gps,
+  estimated;
+
+  int toInt() => this == DistanceSource.gps ? 1 : 2;
 }
 
 class CompleteTripRequest {
   final double actualDistance;
+  final DistanceSource distanceSource;
 
-  const CompleteTripRequest({required this.actualDistance});
+  const CompleteTripRequest({
+    required this.actualDistance,
+    required this.distanceSource,
+  });
 
-  Map<String, dynamic> toJson() => {'actualDistance': actualDistance};
+  Map<String, dynamic> toJson() => {
+    'actualDistance': actualDistance,
+    'distanceSource': distanceSource.toInt(),
+  };
 }
 
 class CancelTripRequest {
@@ -136,9 +147,9 @@ class DeclineTripRequest {
   const DeclineTripRequest({required this.driverId, this.reason});
 
   Map<String, dynamic> toJson() => {
-        'driverId': driverId,
-        if (reason != null) 'reason': reason,
-      };
+    'driverId': driverId,
+    if (reason != null) 'reason': reason,
+  };
 }
 
 class RateTripRequest {

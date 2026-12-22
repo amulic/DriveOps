@@ -16,12 +16,7 @@ class DriverApiService {
   DriverApiService(this._api);
 
   Future<List<Driver>> getAllDrivers() async {
-    final response = await _api.get(
-      ApiConfig.driverEndpoint,
-      queryParameters: {'pageSize': 100},
-    );
-    final data = response.data as Map<String, dynamic>;
-    final items = data['items'] as List<dynamic>;
+    final items = await _api.getAllPages(ApiConfig.driverEndpoint);
     return items
         .map((json) => Driver.fromJson(json as Map<String, dynamic>))
         .toList();
@@ -44,12 +39,9 @@ class DriverApiService {
   }
 
   Future<List<Driver>> getAvailableDrivers() async {
-    final response = await _api.get(
+    final items = await _api.getAllPages(
       '${ApiConfig.driverEndpoint}/available',
-      queryParameters: {'pageSize': 100},
     );
-    final data = response.data as Map<String, dynamic>;
-    final items = data['items'] as List<dynamic>;
     return items
         .map((json) => Driver.fromJson(json as Map<String, dynamic>))
         .toList();
@@ -91,8 +83,7 @@ class DriverApiService {
     );
     final items = response.data as List<dynamic>;
     return items
-        .map((json) =>
-            KeycloakCandidate.fromJson(json as Map<String, dynamic>))
+        .map((json) => KeycloakCandidate.fromJson(json as Map<String, dynamic>))
         .toList();
   }
 

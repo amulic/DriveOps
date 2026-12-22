@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driveops_mobile/features/driver/profile/driver_profile_edit_screen.dart';
 import 'package:driveops_mobile/features/driver/providers/driver_providers.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/shared/models/driver.dart';
 
 /// Profile card: avatar, name, and the Active slider that controls whether
@@ -34,11 +35,14 @@ class DriverHeader extends ConsumerWidget {
           CircleAvatar(
             radius: 32,
             backgroundColor: const Color(0xFF3B82F6).withValues(alpha: 0.2),
-            backgroundImage: driver.profileImageUrl != null &&
+            backgroundImage:
+                driver.profileImageUrl != null &&
                     driver.profileImageUrl!.isNotEmpty
                 ? NetworkImage(driver.profileImageUrl!)
                 : null,
-            child: driver.profileImageUrl == null || driver.profileImageUrl!.isEmpty
+            child:
+                driver.profileImageUrl == null ||
+                    driver.profileImageUrl!.isEmpty
                 ? Text(
                     _initials,
                     style: const TextStyle(
@@ -94,8 +98,11 @@ class DriverHeader extends ConsumerWidget {
             children: [
               IconButton(
                 tooltip: 'Edit profile',
-                icon: const Icon(Icons.edit_outlined,
-                    color: Colors.white54, size: 20),
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  color: Colors.white54,
+                  size: 20,
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => DriverProfileEditScreen(driver: driver),
@@ -105,7 +112,9 @@ class DriverHeader extends ConsumerWidget {
               Switch(
                 value: isOnline,
                 activeThumbColor: const Color(0xFF22C55E),
-                activeTrackColor: const Color(0xFF22C55E).withValues(alpha: 0.4),
+                activeTrackColor: const Color(
+                  0xFF22C55E,
+                ).withValues(alpha: 0.4),
                 onChanged: onlineAsync.isLoading
                     ? null
                     : (value) async {
@@ -117,7 +126,13 @@ class DriverHeader extends ConsumerWidget {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Could not update status: $e'),
+                                content: Text(
+                                  userFacingErrorMessage(
+                                    e,
+                                    fallback:
+                                        'Could not update status. Please try again.',
+                                  ),
+                                ),
                                 backgroundColor: const Color(0xFFEF4444),
                               ),
                             );

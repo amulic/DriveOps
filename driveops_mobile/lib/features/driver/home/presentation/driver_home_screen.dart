@@ -5,6 +5,7 @@ import 'package:driveops_mobile/features/driver/home/presentation/widgets/driver
 import 'package:driveops_mobile/features/driver/home/presentation/widgets/trips_pie_chart.dart';
 import 'package:driveops_mobile/features/driver/providers/map_providers.dart';
 import 'package:driveops_mobile/services/config_api_service.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/shared/models/trip.dart';
 import 'package:driveops_mobile/shared/providers/auth_provider.dart';
 import 'package:driveops_mobile/shared/providers/repository_providers.dart';
@@ -49,7 +50,8 @@ class DriverHomeScreen extends ConsumerWidget {
           data: (driver) {
             if (driver == null) {
               return _ErrorState(
-                message: 'No driver profile is linked to this account '
+                message:
+                    'No driver profile is linked to this account '
                     '(${user?.email ?? 'unknown'}). Ask your dispatcher to '
                     'create one.',
                 onRetry: () => ref.invalidate(currentDriverProvider),
@@ -102,9 +104,17 @@ class _AvailableTripsCardState extends ConsumerState<_AvailableTripsCard> {
         );
       }
     } catch (e) {
+      ref.invalidate(openTripsProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not claim the trip: $e')),
+          SnackBar(
+            content: Text(
+              userFacingErrorMessage(
+                e,
+                fallback: 'Could not claim the trip. Please try again.',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -130,8 +140,11 @@ class _AvailableTripsCardState extends ConsumerState<_AvailableTripsCard> {
         children: [
           Row(
             children: [
-              const Icon(Icons.local_taxi_outlined,
-                  color: Color(0xFF3B82F6), size: 20),
+              const Icon(
+                Icons.local_taxi_outlined,
+                color: Color(0xFF3B82F6),
+                size: 20,
+              ),
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
@@ -145,7 +158,11 @@ class _AvailableTripsCardState extends ConsumerState<_AvailableTripsCard> {
               ),
               IconButton(
                 tooltip: 'Refresh',
-                icon: const Icon(Icons.refresh, color: Colors.white54, size: 18),
+                icon: const Icon(
+                  Icons.refresh,
+                  color: Colors.white54,
+                  size: 18,
+                ),
                 onPressed: () => ref.invalidate(openTripsProvider),
               ),
             ],
@@ -162,11 +179,16 @@ class _AvailableTripsCardState extends ConsumerState<_AvailableTripsCard> {
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Center(
                   child: CircularProgressIndicator(
-                      color: Color(0xFF3B82F6), strokeWidth: 2),
+                    color: Color(0xFF3B82F6),
+                    strokeWidth: 2,
+                  ),
                 ),
               ),
               error: (e, _) => Text(
-                'Failed to load available trips: $e',
+                userFacingErrorMessage(
+                  e,
+                  fallback: 'Failed to load available trips.',
+                ),
                 style: const TextStyle(color: Color(0xFFEF4444), fontSize: 12),
               ),
               data: (trips) {
@@ -228,8 +250,11 @@ class _AvailableTripTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.trip_origin,
-                        color: Color(0xFF22C55E), size: 13),
+                    const Icon(
+                      Icons.trip_origin,
+                      color: Color(0xFF22C55E),
+                      size: 13,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -237,7 +262,9 @@ class _AvailableTripTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            color: Colors.white, fontSize: 12),
+                          color: Colors.white,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
@@ -245,8 +272,11 @@ class _AvailableTripTile extends StatelessWidget {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    const Icon(Icons.location_on,
-                        color: Color(0xFFEF4444), size: 13),
+                    const Icon(
+                      Icons.location_on,
+                      color: Color(0xFFEF4444),
+                      size: 13,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -254,7 +284,9 @@ class _AvailableTripTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            color: Colors.white70, fontSize: 12),
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
@@ -265,12 +297,35 @@ class _AvailableTripTile extends StatelessWidget {
                   '${trip.estimatedDistance != null ? ' · ${trip.estimatedDistance!.toStringAsFixed(1)} km' : ''}',
                   style: const TextStyle(color: Colors.white54, fontSize: 11),
                 ),
+                if (!trip.canClaim && trip.claimBlockedReason != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.info_outline,
+                        color: Color(0xFFF59E0B),
+                        size: 13,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          trip.claimBlockedReason!,
+                          style: const TextStyle(
+                            color: Color(0xFFF59E0B),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(width: 10),
           FilledButton(
-            onPressed: disabled ? null : onClaim,
+            onPressed: disabled || !trip.canClaim ? null : onClaim,
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFF3B82F6),
               minimumSize: const Size(0, 34),
@@ -281,7 +336,9 @@ class _AvailableTripTile extends StatelessWidget {
                     width: 14,
                     height: 14,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white),
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
                 : const Text('Claim', style: TextStyle(fontSize: 12)),
           ),

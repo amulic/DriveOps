@@ -25,6 +25,14 @@ namespace DriveOps.Infrastructure.Repositories
                 .ToListAsync();
         }
 
+        public async Task<IEnumerable<TripRoute>> GetAllByTripIdAsync(Guid tripId)
+        {
+            return await _dbSet
+                .Where(r => r.TripId == tripId)
+                .OrderBy(r => r.Timestamp)
+                .ToListAsync();
+        }
+
         public async Task<int> CountByTripIdAsync(Guid tripId)
         {
             return await _dbSet.CountAsync(r => r.TripId == tripId);

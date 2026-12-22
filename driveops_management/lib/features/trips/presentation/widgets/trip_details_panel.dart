@@ -23,7 +23,6 @@ class TripDetailsPanel extends ConsumerWidget {
 
   bool _isCancellable(Trip trip) {
     return trip.tripStatus == TripStatus.assigned ||
-        trip.tripStatus == TripStatus.driverEnRoute ||
         trip.tripStatus == TripStatus.inProgress;
   }
 
@@ -33,7 +32,11 @@ class TripDetailsPanel extends ConsumerWidget {
             trip.paymentMethod == PaymentMethod.debitCard);
   }
 
-  Future<void> _refundTrip(BuildContext context, WidgetRef ref, Trip trip) async {
+  Future<void> _refundTrip(
+    BuildContext context,
+    WidgetRef ref,
+    Trip trip,
+  ) async {
     final request = await showDialog<_RefundRequest>(
       context: context,
       builder: (_) => _RefundDialog(trip: trip),
@@ -55,14 +58,18 @@ class TripDetailsPanel extends ConsumerWidget {
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to refund payment: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to refund payment: $e')));
       }
     }
   }
 
-  Future<void> _cancelTrip(BuildContext context, WidgetRef ref, Trip trip) async {
+  Future<void> _cancelTrip(
+    BuildContext context,
+    WidgetRef ref,
+    Trip trip,
+  ) async {
     final reason = await CancelTripDialog.show(context);
     if (reason == null) return;
 
@@ -72,15 +79,15 @@ class TripDetailsPanel extends ConsumerWidget {
           .cancelTrip(trip.id, reason: reason.isEmpty ? null : reason);
       ref.invalidate(tripsAsyncProvider);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Trip cancelled')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Trip cancelled')));
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to cancel trip: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to cancel trip: $e')));
       }
     }
   }
@@ -91,8 +98,7 @@ class TripDetailsPanel extends ConsumerWidget {
     if (trip == null) return const SizedBox.shrink();
 
     final routeStateAsync = ref.watch(tripRoutePointsProvider);
-    final routeState =
-        routeStateAsync.value ?? const TripRoutePointsState();
+    final routeState = routeStateAsync.value ?? const TripRoutePointsState();
     final driversMapAsync = ref.watch(driversMapProvider);
 
     LatLng? driverPosition;
@@ -176,19 +182,34 @@ class TripDetailsPanel extends ConsumerWidget {
                     _buildInfoRow('Dropoff', trip.dropoffAddress),
                   ]),
                   _buildInfoSection('Schedule', [
-                    _buildInfoRow('Requested', _formatDateTime(trip.requestedAt)),
+                    _buildInfoRow(
+                      'Requested',
+                      _formatDateTime(trip.requestedAt),
+                    ),
                     if (trip.scheduledAt != null)
-                      _buildInfoRow('Scheduled pickup',
-                          _formatDateTime(trip.scheduledAt!)),
+                      _buildInfoRow(
+                        'Scheduled pickup',
+                        _formatDateTime(trip.scheduledAt!),
+                      ),
                     if (trip.assignedAt != null)
-                      _buildInfoRow('Assigned', _formatDateTime(trip.assignedAt!)),
+                      _buildInfoRow(
+                        'Assigned',
+                        _formatDateTime(trip.assignedAt!),
+                      ),
                     if (trip.pickupTime != null)
-                      _buildInfoRow('Picked up', _formatDateTime(trip.pickupTime!)),
+                      _buildInfoRow(
+                        'Picked up',
+                        _formatDateTime(trip.pickupTime!),
+                      ),
                     if (trip.dropoffTime != null)
-                      _buildInfoRow('Dropped off', _formatDateTime(trip.dropoffTime!)),
+                      _buildInfoRow(
+                        'Dropped off',
+                        _formatDateTime(trip.dropoffTime!),
+                      ),
                   ]),
                   _buildInfoSection('Metrics', [
-                    if (trip.estimatedDistance != null || trip.actualDistance != null)
+                    if (trip.estimatedDistance != null ||
+                        trip.actualDistance != null)
                       _buildInfoRow(
                         'Distance',
                         _estimateVsActual(
@@ -197,7 +218,8 @@ class TripDetailsPanel extends ConsumerWidget {
                           unit: ' km',
                         ),
                       ),
-                    if (trip.estimatedDuration != null || trip.actualDuration != null)
+                    if (trip.estimatedDuration != null ||
+                        trip.actualDuration != null)
                       _buildInfoRow(
                         'Duration',
                         _estimateVsActual(
@@ -211,16 +233,25 @@ class TripDetailsPanel extends ConsumerWidget {
                         'Fare',
                         _estimateVsActual(
                           trip.actualFare != null
-                              ? formatMoney(trip.actualFare, ref.watch(currencyCodeProvider))
+                              ? formatMoney(
+                                  trip.actualFare,
+                                  ref.watch(currencyCodeProvider),
+                                )
                               : null,
                           trip.estimatedFare != null
-                              ? formatMoney(trip.estimatedFare, ref.watch(currencyCodeProvider))
+                              ? formatMoney(
+                                  trip.estimatedFare,
+                                  ref.watch(currencyCodeProvider),
+                                )
                               : null,
                         ),
                       ),
                   ]),
                   _buildInfoSection('People', [
-                    _buildInfoRow('Customer', trip.customerName ?? trip.customerId),
+                    _buildInfoRow(
+                      'Customer',
+                      trip.customerName ?? trip.customerId,
+                    ),
                     _buildInfoRow('Driver', trip.driverName ?? 'Unassigned'),
                     _buildInfoRow('Vehicle', trip.vehiclePlate ?? '—'),
                   ]),
@@ -230,21 +261,32 @@ class TripDetailsPanel extends ConsumerWidget {
                         _buildInfoRow('Method', _enumName(trip.paymentMethod!)),
                       if (trip.paymentStatus != null)
                         _buildPaymentStatusRow(trip.paymentStatus!),
-                      if (_canRefund(trip)) _buildRefundButton(context, ref, trip),
+                      if (_canRefund(trip))
+                        _buildRefundButton(context, ref, trip),
                     ]),
                   if (trip.customerRating != null || trip.driverRating != null)
                     _buildInfoSection('Ratings', [
                       if (trip.customerRating != null)
-                        _buildInfoRow('Customer rating', '${trip.customerRating} / 5'),
+                        _buildInfoRow(
+                          'Customer rating',
+                          '${trip.customerRating} / 5',
+                        ),
                       if (trip.driverRating != null)
-                        _buildInfoRow('Driver rating', '${trip.driverRating} / 5'),
+                        _buildInfoRow(
+                          'Driver rating',
+                          '${trip.driverRating} / 5',
+                        ),
                     ]),
-                  if (trip.cancellationReason != null || trip.specialInstructions != null)
+                  if (trip.cancellationReason != null ||
+                      trip.specialInstructions != null)
                     _buildInfoSection('Notes', [
                       if (trip.cancellationReason != null)
                         _buildInfoRow('Cancellation', trip.cancellationReason!),
                       if (trip.specialInstructions != null)
-                        _buildInfoRow('Instructions', trip.specialInstructions!),
+                        _buildInfoRow(
+                          'Instructions',
+                          trip.specialInstructions!,
+                        ),
                     ]),
                 ],
               ),
@@ -274,7 +316,8 @@ class TripDetailsPanel extends ConsumerWidget {
           _statusChip(trip.tripStatus),
           IconButton(
             icon: const Icon(Icons.close, color: Colors.white54, size: 18),
-            onPressed: () => ref.read(selectedTripIdProvider.notifier).select(null),
+            onPressed: () =>
+                ref.read(selectedTripIdProvider.notifier).select(null),
             tooltip: 'Close',
           ),
         ],
@@ -292,9 +335,7 @@ class TripDetailsPanel extends ConsumerWidget {
         ),
       ),
       child: FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFFEF4444),
-        ),
+        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
         onPressed: () => _cancelTrip(context, ref, trip),
         icon: const Icon(Icons.cancel, size: 16),
         label: const Text('Cancel Trip'),
@@ -411,7 +452,12 @@ class TripDetailsPanel extends ConsumerWidget {
     );
   }
 
-  String _estimateVsActual(String? actual, String? estimated, {String? unit, String? prefix}) {
+  String _estimateVsActual(
+    String? actual,
+    String? estimated, {
+    String? unit,
+    String? prefix,
+  }) {
     final suffix = unit ?? '';
     final pre = prefix ?? '';
     if (actual != null && estimated != null && actual != estimated) {
@@ -435,10 +481,8 @@ class TripDetailsPanel extends ConsumerWidget {
     final (color, label) = switch (status) {
       TripStatus.completed => (const Color(0xFF22C55E), 'Completed'),
       TripStatus.cancelled => (const Color(0xFFEF4444), 'Cancelled'),
-      TripStatus.noDriverAvailable => (const Color(0xFFF59E0B), 'No Driver'),
       TripStatus.declined => (const Color(0xFFF59E0B), 'Declined'),
       TripStatus.inProgress => (const Color(0xFF3B82F6), 'In Progress'),
-      TripStatus.driverEnRoute => (const Color(0xFF8B5CF6), 'En Route'),
       TripStatus.assigned => (const Color(0xFF06B6D4), 'Assigned'),
       TripStatus.requested => (const Color(0xFF6B7280), 'Requested'),
     };
@@ -452,7 +496,11 @@ class TripDetailsPanel extends ConsumerWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w500),
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }
@@ -477,7 +525,8 @@ class _RefundDialogState extends State<_RefundDialog> {
   final _formKey = GlobalKey<FormState>();
   final _controller = TextEditingController();
 
-  double get _charged => widget.trip.actualFare ?? widget.trip.estimatedFare ?? 0;
+  double get _charged =>
+      widget.trip.actualFare ?? widget.trip.estimatedFare ?? 0;
 
   @override
   void dispose() {
@@ -509,8 +558,9 @@ class _RefundDialogState extends State<_RefundDialog> {
             const SizedBox(height: 12),
             TextFormField(
               controller: _controller,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(
                 labelText: 'Amount (leave empty for full refund)',
                 prefixText: '€ ',
@@ -519,7 +569,9 @@ class _RefundDialogState extends State<_RefundDialog> {
                 final raw = value?.trim() ?? '';
                 if (raw.isEmpty) return null;
                 final parsed = double.tryParse(raw.replaceAll(',', '.'));
-                if (parsed == null || parsed <= 0) return 'Enter a valid amount';
+                if (parsed == null || parsed <= 0) {
+                  return 'Enter a valid amount';
+                }
                 if (parsed > _charged) {
                   return 'Cannot exceed €${_charged.toStringAsFixed(2)}';
                 }

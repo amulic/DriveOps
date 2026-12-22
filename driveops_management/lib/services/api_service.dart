@@ -10,9 +10,7 @@ final dioProvider = Provider<Dio>((ref) {
       baseUrl: ApiConfig.apiBaseUrl,
       connectTimeout: const Duration(seconds: 30),
       receiveTimeout: const Duration(seconds: 30),
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: {'Content-Type': 'application/json'},
     ),
   );
 
@@ -29,7 +27,10 @@ class _AuthInterceptor extends Interceptor {
   _AuthInterceptor(this._ref, this._dio);
 
   @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
+  void onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
     final token = await _authService.getAccessToken();
     if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
@@ -42,7 +43,10 @@ class _AuthInterceptor extends Interceptor {
     if (error.response?.statusCode == 401) {
       final refreshed = await _authService.refreshToken();
       if (refreshed != null) {
-        final retryResponse = await _retryRequest(error.requestOptions, refreshed.accessToken);
+        final retryResponse = await _retryRequest(
+          error.requestOptions,
+          refreshed.accessToken,
+        );
         return handler.resolve(retryResponse);
       }
       _ref.read(authProvider.notifier).logout();
@@ -50,13 +54,13 @@ class _AuthInterceptor extends Interceptor {
     return handler.next(error);
   }
 
-  Future<Response> _retryRequest(RequestOptions requestOptions, String token) async {
+  Future<Response> _retryRequest(
+    RequestOptions requestOptions,
+    String token,
+  ) async {
     final options = Options(
       method: requestOptions.method,
-      headers: {
-        ...requestOptions.headers,
-        'Authorization': 'Bearer $token',
-      },
+      headers: {...requestOptions.headers, 'Authorization': 'Bearer $token'},
     );
     return _dio.request<dynamic>(
       requestOptions.path,
@@ -108,6 +112,49 @@ class ApiService {
     Map<String, dynamic>? queryParameters,
   }) async {
     return _dio.delete<T>(path, queryParameters: queryParameters);
+  }
+
+  static const int maxPageSize = 100;
+
+  /// Fetches every page of a paginated endpoint and returns the combined
+  /// `items`. Stops when the server reports no next page, or defensively when
+  /// a response is empty or lacks pagination metadata.
+  Future<List<dynamic>> getAllPages(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    int pageSize = maxPageSize,
+  }) async {
+    final allItems = <dynamic>[];
+    var page = 1;
+
+    while (true) {
+      final response = await _dio.get<dynamic>(
+        path,
+        queryParameters: {
+          ...?queryParameters,
+          'page': page,
+          'pageSize': pageSize,
+        },
+      );
+      final data = response.data;
+      if (data is! Map<String, dynamic>) break;
+      final items = data['items'];
+      if (items is! List) break;
+      allItems.addAll(items);
+      if (items.isEmpty) break;
+
+      final hasNextPage = data['hasNextPage'];
+      final totalPages = data['totalPages'];
+      final hasMore = hasNextPage is bool
+          ? hasNextPage
+          : totalPages is num
+          ? page < totalPages
+          : false;
+      if (!hasMore) break;
+      page++;
+    }
+
+    return allItems;
   }
 }
 

@@ -15,13 +15,15 @@ import 'package:driveops_mobile/shared/widgets/map/map_utils.dart';
 // Active trip (also the future data source for the "trip in progress" banner)
 // ---------------------------------------------------------------------------
 
-/// The driver's current trip (assigned / en-route / in-progress), or null.
+/// The driver's current trip (assigned or in-progress), or null.
 ///
 /// The server returns only these active states (declined/terminal trips are
 /// excluded); the client filter is a defensive guard.
 /// Refreshes immediately, then polls every 30 s; invalidate for an instant
 /// refresh (tab tap, trip action, TripStatusChanged push).
-final driverActiveTripProvider = StreamProvider.autoDispose<Trip?>((ref) async* {
+final driverActiveTripProvider = StreamProvider.autoDispose<Trip?>((
+  ref,
+) async* {
   final driver = await ref.watch(currentDriverProvider.future);
   if (driver == null) {
     yield null;
@@ -31,13 +33,15 @@ final driverActiveTripProvider = StreamProvider.autoDispose<Trip?>((ref) async* 
 
   Future<Trip?> fetch() async {
     final trips = await repo.getActiveTripsByDriver(driver.id);
-    final active = trips
-        .where((t) =>
-            t.tripStatus == TripStatus.assigned ||
-            t.tripStatus == TripStatus.driverEnRoute ||
-            t.tripStatus == TripStatus.inProgress)
-        .toList()
-      ..sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
+    final active =
+        trips
+            .where(
+              (t) =>
+                  t.tripStatus == TripStatus.assigned ||
+                  t.tripStatus == TripStatus.inProgress,
+            )
+            .toList()
+          ..sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
     return active.isEmpty ? null : active.first;
   }
 
@@ -70,8 +74,9 @@ final openTripsProvider = StreamProvider.autoDispose<List<Trip>>((ref) async* {
 /// Forwards device GPS fixes to the LocationHub while a trip is active.
 /// Watched by the DriverShell so streaming runs regardless of the open tab.
 final driverLocationStreamingProvider = Provider<void>((ref) {
-  final activeTripId =
-      ref.watch(driverActiveTripProvider.select((a) => a.value?.id));
+  final activeTripId = ref.watch(
+    driverActiveTripProvider.select((a) => a.value?.id),
+  );
   if (activeTripId == null) return;
 
   ref.watch(locationSignalrConnectionProvider);
@@ -130,7 +135,8 @@ class ActiveTripRouteNotifier extends Notifier<ActiveTripRouteState> {
     }
 
     final legKey = '${trip.id}:${trip.tripStatus}';
-    final movedEnough = _lastOrigin == null ||
+    final movedEnough =
+        _lastOrigin == null ||
         haversineMeters(_lastOrigin!, position.latLng) > 100;
 
     if (legKey != _lastLegKey || movedEnough) {
@@ -160,18 +166,20 @@ class ActiveTripRouteNotifier extends Notifier<ActiveTripRouteState> {
 
   LatLng? _legDestination(Trip trip) {
     return switch (trip.tripStatus) {
-      TripStatus.assigned ||
-      TripStatus.driverEnRoute =>
-        LatLng(trip.pickupLatitude, trip.pickupLongitude),
-      TripStatus.inProgress =>
-        LatLng(trip.dropoffLatitude, trip.dropoffLongitude),
+      TripStatus.assigned => LatLng(trip.pickupLatitude, trip.pickupLongitude),
+      TripStatus.inProgress => LatLng(
+        trip.dropoffLatitude,
+        trip.dropoffLongitude,
+      ),
       _ => null,
     };
   }
 
   Future<void> _fetch(Trip trip, LatLng origin, LatLng destination) async {
     try {
-      final estimate = await ref.read(tripRepositoryProvider).estimateTrip(
+      final estimate = await ref
+          .read(tripRepositoryProvider)
+          .estimateTrip(
             TripEstimateRequest(
               pickupLatitude: origin.latitude,
               pickupLongitude: origin.longitude,
@@ -199,7 +207,8 @@ class ActiveTripRouteNotifier extends Notifier<ActiveTripRouteState> {
 
 final activeTripRouteProvider =
     NotifierProvider<ActiveTripRouteNotifier, ActiveTripRouteState>(
-        ActiveTripRouteNotifier.new);
+      ActiveTripRouteNotifier.new,
+    );
 
 // ---------------------------------------------------------------------------
 // Distance tracker (accumulates real km while the trip is in progress)
@@ -212,8 +221,9 @@ class TripDistanceTracker extends Notifier<double> {
 
   @override
   double build() {
-    final status =
-        ref.watch(driverActiveTripProvider.select((a) => a.value?.tripStatus));
+    final status = ref.watch(
+      driverActiveTripProvider.select((a) => a.value?.tripStatus),
+    );
 
     if (status != TripStatus.inProgress) {
       _last = null;
@@ -256,7 +266,8 @@ class DriverNewTripAlertNotifier extends Notifier<DateTime?> {
 
 final driverNewTripAlertProvider =
     NotifierProvider<DriverNewTripAlertNotifier, DateTime?>(
-        DriverNewTripAlertNotifier.new);
+      DriverNewTripAlertNotifier.new,
+    );
 
 /// Listens for server-pushed trip status changes (assignments/cancellations
 /// made elsewhere) and refreshes the active-trip + history providers.
@@ -333,7 +344,11 @@ class TripActions {
         _ref.read(driverActiveTripProvider).value?.estimatedDistance ?? 0;
     final trip = await _ref
         .read(tripRepositoryProvider)
-        .completeTrip(tripId, tracked > 0 ? tracked : fallback);
+        .completeTrip(
+          tripId,
+          tracked > 0 ? tracked : fallback,
+          tracked > 0 ? DistanceSource.gps : DistanceSource.estimated,
+        );
     _refresh();
     return trip;
   }

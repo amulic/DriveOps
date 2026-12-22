@@ -33,9 +33,8 @@ class CustomerTripScreen extends ConsumerWidget {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           tooltip: 'Back to home',
-          onPressed: () => context.canPop()
-              ? context.pop()
-              : context.go('/customer'),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/customer'),
         ),
         title: const Text('Current trip'),
         actions: [
@@ -57,8 +56,11 @@ class CustomerTripScreen extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.error_outline,
-                    color: Color(0xFFEF4444), size: 40),
+                const Icon(
+                  Icons.error_outline,
+                  color: Color(0xFFEF4444),
+                  size: 40,
+                ),
                 const SizedBox(height: 16),
                 Text(
                   'Failed to load your trip: $e',
@@ -74,9 +76,8 @@ class CustomerTripScreen extends ConsumerWidget {
             ),
           ),
         ),
-        data: (trip) => trip == null
-            ? const _NoActiveTrip()
-            : _ActiveTripView(trip: trip),
+        data: (trip) =>
+            trip == null ? const _NoActiveTrip() : _ActiveTripView(trip: trip),
       ),
     );
   }
@@ -93,8 +94,11 @@ class _NoActiveTrip extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.local_taxi_outlined,
-                size: 64, color: Colors.white.withValues(alpha: 0.2)),
+            Icon(
+              Icons.local_taxi_outlined,
+              size: 64,
+              color: Colors.white.withValues(alpha: 0.2),
+            ),
             const SizedBox(height: 16),
             const Text(
               'No active trip',
@@ -133,16 +137,15 @@ class _ActiveTripView extends ConsumerWidget {
   const _ActiveTripView({required this.trip});
 
   static String _paymentLabel(PaymentMethod method) => switch (method) {
-        PaymentMethod.cash => 'Cash',
-        PaymentMethod.creditCard => 'Credit card',
-        PaymentMethod.debitCard => 'Debit card',
-        PaymentMethod.digitalWallet => 'Digital wallet',
-      };
+    PaymentMethod.cash => 'Cash',
+    PaymentMethod.creditCard => 'Credit card',
+    PaymentMethod.debitCard => 'Debit card',
+    PaymentMethod.digitalWallet => 'Digital wallet',
+  };
 
   bool get _isRequested => trip.tripStatus == TripStatus.requested;
   bool get _hasDriver =>
       trip.tripStatus == TripStatus.assigned ||
-      trip.tripStatus == TripStatus.driverEnRoute ||
       trip.tripStatus == TripStatus.inProgress;
   bool get _canCancel => trip.tripStatus != TripStatus.inProgress;
 
@@ -151,8 +154,10 @@ class _ActiveTripView extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A2E),
-        title: const Text('Cancel trip?',
-            style: TextStyle(color: Colors.white)),
+        title: const Text(
+          'Cancel trip?',
+          style: TextStyle(color: Colors.white),
+        ),
         content: const Text(
           'The trip will be cancelled and you can request a new one.',
           style: TextStyle(color: Colors.white70),
@@ -165,7 +170,8 @@ class _ActiveTripView extends ConsumerWidget {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFEF4444)),
+              backgroundColor: const Color(0xFFEF4444),
+            ),
             child: const Text('Cancel trip'),
           ),
         ],
@@ -180,7 +186,8 @@ class _ActiveTripView extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Could not cancel the trip. Please try again.')),
+            content: Text('Could not cancel the trip. Please try again.'),
+          ),
         );
       }
     }
@@ -188,8 +195,9 @@ class _ActiveTripView extends ConsumerWidget {
 
   Future<void> _openChat(BuildContext context, WidgetRef ref) async {
     try {
-      final summary =
-          await ref.read(customerTripConversationProvider(trip.id).future);
+      final summary = await ref.read(
+        customerTripConversationProvider(trip.id).future,
+      );
       if (summary == null) {
         // Event race right after assignment — the conversation is created
         // server-side on trip.assigned and may take a moment to appear.
@@ -197,7 +205,8 @@ class _ActiveTripView extends ConsumerWidget {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-                content: Text('Chat will be available shortly — try again.')),
+              content: Text('Chat will be available shortly — try again.'),
+            ),
           );
         }
         return;
@@ -230,8 +239,9 @@ class _ActiveTripView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final requestedAt =
-        DateFormat('MMM d, HH:mm').format(trip.requestedAt.toLocal());
+    final requestedAt = DateFormat(
+      'MMM d, HH:mm',
+    ).format(trip.requestedAt.toLocal());
     final currency = ref.watch(currencyCodeProvider);
 
     return ListView(
@@ -256,7 +266,8 @@ class _ActiveTripView extends ConsumerWidget {
               color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                  color: const Color(0xFF3B82F6).withValues(alpha: 0.3)),
+                color: const Color(0xFF3B82F6).withValues(alpha: 0.3),
+              ),
             ),
             child: const Row(
               children: [
@@ -299,18 +310,24 @@ class _ActiveTripView extends ConsumerWidget {
               const Divider(color: Colors.white12, height: 28),
               Row(
                 children: [
-                  const Icon(Icons.payments_outlined,
-                      color: Colors.white38, size: 18),
+                  const Icon(
+                    Icons.payments_outlined,
+                    color: Colors.white38,
+                    size: 18,
+                  ),
                   const SizedBox(width: 10),
-                  const Text('Estimated fare',
-                      style: TextStyle(color: Colors.white54, fontSize: 13)),
+                  const Text(
+                    'Estimated fare',
+                    style: TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
                   const Spacer(),
                   Text(
                     formatMoney(trip.estimatedFare, currency),
                     style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600),
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
@@ -319,11 +336,16 @@ class _ActiveTripView extends ConsumerWidget {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  const Icon(Icons.account_balance_wallet_outlined,
-                      color: Colors.white38, size: 18),
+                  const Icon(
+                    Icons.account_balance_wallet_outlined,
+                    color: Colors.white38,
+                    size: 18,
+                  ),
                   const SizedBox(width: 10),
-                  const Text('Payment method',
-                      style: TextStyle(color: Colors.white54, fontSize: 13)),
+                  const Text(
+                    'Payment method',
+                    style: TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
                   const Spacer(),
                   Text(
                     _paymentLabel(trip.paymentMethod!),
@@ -396,7 +418,8 @@ class _ActiveTripView extends ConsumerWidget {
               style: OutlinedButton.styleFrom(
                 foregroundColor: const Color(0xFFEF4444),
                 side: BorderSide(
-                    color: const Color(0xFFEF4444).withValues(alpha: 0.5)),
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.5),
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -460,8 +483,9 @@ class _TripMapSectionState extends ConsumerState<_TripMapSection> {
 
   @override
   Widget build(BuildContext context) {
-    final driverPos =
-        ref.watch(customerLiveDriverLocationProvider(widget.trip.id)).value;
+    final driverPos = ref
+        .watch(customerLiveDriverLocationProvider(widget.trip.id))
+        .value;
 
     // One-shot refit on the first fix so the driver marker enters the view.
     if (driverPos != null && !_fitOnFirstFixDone) {
@@ -483,11 +507,13 @@ class _TripMapSectionState extends ConsumerState<_TripMapSection> {
               initialCenter: _pickup,
               initialFit: fitMapBounds([_pickup, _dropoff]),
               layers: [
-                MarkerLayer(markers: [
-                  pickupMarker(_pickup),
-                  dropoffMarker(_dropoff),
-                  if (driverPos != null) driverMarker(driverPos),
-                ]),
+                MarkerLayer(
+                  markers: [
+                    pickupMarker(_pickup),
+                    dropoffMarker(_dropoff),
+                    if (driverPos != null) driverMarker(driverPos),
+                  ],
+                ),
               ],
             ),
             if (driverPos == null)
@@ -496,8 +522,10 @@ class _TripMapSectionState extends ConsumerState<_TripMapSection> {
                 right: 12,
                 bottom: 12,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1A1A2E).withValues(alpha: 0.9),
                     borderRadius: BorderRadius.circular(10),

@@ -17,10 +17,10 @@ class TripApiService {
   TripApiService(this._api);
 
   Future<List<Trip>> getAllTrips() async {
-    final response = await _api.get(ApiConfig.tripEndpoint, queryParameters: {'pageSize': 100});
-    final data = response.data as Map<String, dynamic>;
-    final items = data['items'] as List<dynamic>;
-    return items.map((json) => Trip.fromJson(json as Map<String, dynamic>)).toList();
+    final items = await _api.getAllPages(ApiConfig.tripEndpoint);
+    return items
+        .map((json) => Trip.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
   Future<Trip> getTrip(String id) async {
@@ -29,17 +29,21 @@ class TripApiService {
   }
 
   Future<List<Trip>> getTripsByCustomer(String customerId) async {
-    final response = await _api.get('${ApiConfig.tripEndpoint}/customer/$customerId', queryParameters: {'pageSize': 100});
-    final data = response.data as Map<String, dynamic>;
-    final items = data['items'] as List<dynamic>;
-    return items.map((json) => Trip.fromJson(json as Map<String, dynamic>)).toList();
+    final items = await _api.getAllPages(
+      '${ApiConfig.tripEndpoint}/customer/$customerId',
+    );
+    return items
+        .map((json) => Trip.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
   Future<List<Trip>> getTripsByDriver(String driverId) async {
-    final response = await _api.get('${ApiConfig.tripEndpoint}/driver/$driverId', queryParameters: {'pageSize': 100});
-    final data = response.data as Map<String, dynamic>;
-    final items = data['items'] as List<dynamic>;
-    return items.map((json) => Trip.fromJson(json as Map<String, dynamic>)).toList();
+    final items = await _api.getAllPages(
+      '${ApiConfig.tripEndpoint}/driver/$driverId',
+    );
+    return items
+        .map((json) => Trip.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
   Future<List<Trip>> getActiveTripsByDriver(String driverId) async {
@@ -49,7 +53,9 @@ class TripApiService {
     );
     final data = response.data as Map<String, dynamic>;
     final items = data['items'] as List<dynamic>;
-    return items.map((json) => Trip.fromJson(json as Map<String, dynamic>)).toList();
+    return items
+        .map((json) => Trip.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
   Future<Trip> createTrip(CreateTripRequest request) async {
@@ -112,7 +118,9 @@ class TripApiService {
     );
     final data = response.data as Map<String, dynamic>;
     final items = data['items'] as List<dynamic>;
-    return items.map((json) => RoutePoint.fromJson(json as Map<String, dynamic>)).toList();
+    return items
+        .map((json) => RoutePoint.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
   /// Refunds a completed card trip. A null [amount] refunds the remaining charge.
@@ -128,12 +136,17 @@ class TripApiService {
     return response.data as Map<String, dynamic>;
   }
 
-  Future<List<RecommendedDriver>> getRecommendedDrivers(String tripId, {int count = 5}) async {
+  Future<List<RecommendedDriver>> getRecommendedDrivers(
+    String tripId, {
+    int count = 5,
+  }) async {
     final response = await _api.get(
       '${ApiConfig.tripEndpoint}/$tripId/recommended-drivers',
       queryParameters: {'count': count},
     );
     final List<dynamic> data = response.data as List<dynamic>;
-    return data.map((json) => RecommendedDriver.fromJson(json as Map<String, dynamic>)).toList();
+    return data
+        .map((json) => RecommendedDriver.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 }

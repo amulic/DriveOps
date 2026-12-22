@@ -38,28 +38,41 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                 const SizedBox(height: 16),
                 _buildToolbar(),
                 const SizedBox(height: 16),
-                Expanded(child: tripsAsync.when(
-                  data: (trips) {
-                    final driversMap = driversMapAsync.value ?? {};
-                    return _buildTable(trips, driversMap);
-                  },
-                  loading: () => const Center(child: CircularProgressIndicator(color: Color(0xFF3B82F6))),
-                  error: (error, _) => Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 48),
-                        const SizedBox(height: 16),
-                        Text('Failed to load trips: $error', style: const TextStyle(color: Colors.white54)),
-                        const SizedBox(height: 16),
-                        OutlinedButton(
-                          onPressed: () => ref.invalidate(tripsAsyncProvider),
-                          child: const Text('Retry'),
-                        ),
-                      ],
+                Expanded(
+                  child: tripsAsync.when(
+                    data: (trips) {
+                      final driversMap = driversMapAsync.value ?? {};
+                      return _buildTable(trips, driversMap);
+                    },
+                    loading: () => const Center(
+                      child: CircularProgressIndicator(
+                        color: Color(0xFF3B82F6),
+                      ),
+                    ),
+                    error: (error, _) => Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.error_outline,
+                            color: Color(0xFFEF4444),
+                            size: 48,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Failed to load trips: $error',
+                            style: const TextStyle(color: Colors.white54),
+                          ),
+                          const SizedBox(height: 16),
+                          OutlinedButton(
+                            onPressed: () => ref.invalidate(tripsAsyncProvider),
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                )),
+                ),
               ],
             ),
           ),
@@ -104,7 +117,9 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
             tooltip: 'Refresh trips',
             icon: const Icon(Icons.refresh, color: Colors.white54, size: 20),
             onPressed: () async {
-              await ref.read(cacheServiceProvider).remove(CacheService.tripsAll);
+              await ref
+                  .read(cacheServiceProvider)
+                  .remove(CacheService.tripsAll);
               ref.invalidate(tripsAsyncProvider);
             },
           ),
@@ -127,9 +142,9 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
     if (created == true) {
       ref.invalidate(tripsAsyncProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Trip created')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Trip created')));
       }
     }
   }
@@ -196,14 +211,19 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
             style: TextStyle(color: Colors.white70, fontSize: 13),
           ),
           dropdownColor: const Color(0xFF252538),
-          icon: const Icon(Icons.keyboard_arrow_down,
-              color: Colors.white54, size: 18),
+          icon: const Icon(
+            Icons.keyboard_arrow_down,
+            color: Colors.white54,
+            size: 18,
+          ),
           style: const TextStyle(color: Colors.white70, fontSize: 13),
           items: filters
-              .map((entry) => DropdownMenuItem<TripStatus?>(
-                    value: entry.value,
-                    child: Text(entry.key),
-                  ))
+              .map(
+                (entry) => DropdownMenuItem<TripStatus?>(
+                  value: entry.value,
+                  child: Text(entry.key),
+                ),
+              )
               .toList(),
           onChanged: (value) {
             ref.read(tripsStatusFilterProvider.notifier).update(value);
@@ -232,35 +252,36 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minWidth: constraints.maxWidth),
                   child: DataTable(
-            columnSpacing: 24,
-            horizontalMargin: 20,
-            showCheckboxColumn: false,
-            columns: const [
-              DataColumn(label: Text('Route')),
-              DataColumn(label: Text('Date & Time')),
-              DataColumn(label: Text('Driver')),
-              DataColumn(label: Text('Status')),
-              DataColumn(label: Text('Fare')),
-              DataColumn(label: Text('')),
-            ],
-            rows: trips.map((trip) {
-              final isSelected = trip.id == selectedTripId;
-              return DataRow(
-                selected: isSelected,
-                onSelectChanged: (_) {
-                  ref.read(selectedTripIdProvider.notifier).select(
-                      isSelected ? null : trip.id);
-                },
-                cells: [
-                  DataCell(_buildRouteCell(trip)),
-                  DataCell(_buildDateTimeCell(trip)),
-                  DataCell(_buildDriverCell(trip, driversMap)),
-                  DataCell(_buildStatusChip(trip.tripStatus)),
-                  DataCell(_buildFareCell(trip)),
-                  DataCell(_buildMoreActions(trip)),
-                ],
-              );
-            }).toList(),
+                    columnSpacing: 24,
+                    horizontalMargin: 20,
+                    showCheckboxColumn: false,
+                    columns: const [
+                      DataColumn(label: Text('Route')),
+                      DataColumn(label: Text('Date & Time')),
+                      DataColumn(label: Text('Driver')),
+                      DataColumn(label: Text('Status')),
+                      DataColumn(label: Text('Fare')),
+                      DataColumn(label: Text('')),
+                    ],
+                    rows: trips.map((trip) {
+                      final isSelected = trip.id == selectedTripId;
+                      return DataRow(
+                        selected: isSelected,
+                        onSelectChanged: (_) {
+                          ref
+                              .read(selectedTripIdProvider.notifier)
+                              .select(isSelected ? null : trip.id);
+                        },
+                        cells: [
+                          DataCell(_buildRouteCell(trip)),
+                          DataCell(_buildDateTimeCell(trip)),
+                          DataCell(_buildDriverCell(trip, driversMap)),
+                          DataCell(_buildStatusChip(trip.tripStatus)),
+                          DataCell(_buildFareCell(trip)),
+                          DataCell(_buildMoreActions(trip)),
+                        ],
+                      );
+                    }).toList(),
                   ),
                 ),
               );
@@ -343,10 +364,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
 
     final driver = driversMap[trip.driverId];
     if (driver == null) {
-      return const Text(
-        'Unknown',
-        style: TextStyle(color: Colors.white54),
-      );
+      return const Text('Unknown', style: TextStyle(color: Colors.white54));
     }
 
     return Row(
@@ -387,18 +405,12 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
       case TripStatus.cancelled:
         color = const Color(0xFFEF4444);
         label = 'Cancelled';
-      case TripStatus.noDriverAvailable:
-        color = const Color(0xFFF59E0B);
-        label = 'No Driver';
       case TripStatus.declined:
         color = const Color(0xFFF59E0B);
         label = 'Declined';
       case TripStatus.inProgress:
         color = const Color(0xFF3B82F6);
         label = 'In Progress';
-      case TripStatus.driverEnRoute:
-        color = const Color(0xFF8B5CF6);
-        label = 'En Route';
       case TripStatus.assigned:
         color = const Color(0xFF06B6D4);
         label = 'Assigned';
@@ -476,22 +488,22 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
               children: [
                 Icon(Icons.person_add, color: Color(0xFF3B82F6), size: 18),
                 SizedBox(width: 8),
-                Text('Assign Driver',
-                    style: TextStyle(color: Color(0xFF3B82F6))),
+                Text(
+                  'Assign Driver',
+                  style: TextStyle(color: Color(0xFF3B82F6)),
+                ),
               ],
             ),
           ),
         if (trip.tripStatus == TripStatus.inProgress ||
-            trip.tripStatus == TripStatus.assigned ||
-            trip.tripStatus == TripStatus.driverEnRoute)
+            trip.tripStatus == TripStatus.assigned)
           const PopupMenuItem(
             value: 'cancel',
             child: Row(
               children: [
                 Icon(Icons.cancel, color: Color(0xFFEF4444), size: 18),
                 SizedBox(width: 8),
-                Text('Cancel Trip',
-                    style: TextStyle(color: Color(0xFFEF4444))),
+                Text('Cancel Trip', style: TextStyle(color: Color(0xFFEF4444))),
               ],
             ),
           ),
@@ -509,15 +521,15 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
           .cancelTrip(trip.id, reason: reason.isEmpty ? null : reason);
       ref.invalidate(tripsAsyncProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Trip cancelled')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Trip cancelled')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to cancel trip: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to cancel trip: $e')));
       }
     }
   }
@@ -532,8 +544,19 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
 
   String _formatDate(DateTime dateTime) {
     final months = [
-      '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      '',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${months[dateTime.month]} ${dateTime.day}, ${dateTime.year}';
   }

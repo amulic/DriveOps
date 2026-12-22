@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driveops_mobile/features/customer/payment/payment_methods_screen.dart';
@@ -24,6 +23,14 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   bool _prefilled = false;
   bool _saving = false;
   String? _emailServerError;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (mounted) ref.invalidate(currentCustomerProvider);
+    });
+  }
 
   @override
   void dispose() {
@@ -69,13 +76,13 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
           );
       ref.invalidate(currentCustomerProvider);
       if (mounted) Navigator.of(context).pop();
-    } on DioException catch (e) {
+    } on ApiException catch (e) {
       if (mounted) {
-        final data = e.response?.data;
+        final data = e.details;
         String? fieldError;
-        if (data is Map<String, dynamic>) {
+        if (data is Map) {
           final errors = data['errors'];
-          if (errors is Map<String, dynamic> && errors['email'] is List) {
+          if (errors is Map && errors['email'] is List) {
             fieldError = (errors['email'] as List).firstOrNull?.toString();
           }
         }
@@ -87,8 +94,13 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
           _formKey.currentState?.validate();
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Could not save your profile. Please try again.'),
+            SnackBar(
+              content: Text(
+                userFacingErrorMessage(
+                  e,
+                  fallback: 'Could not save your profile. Please try again.',
+                ),
+              ),
             ),
           );
         }
@@ -210,6 +222,34 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                         validator: _validateOptionalEmail,
                       ),
                       const SizedBox(height: 28),
+                      Card(
+                        color: const Color(0xFF1A1A2E),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.route_outlined,
+                            color: Color(0xFF3B82F6),
+                          ),
+                          title: const Text(
+                            'Completed trips',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          trailing: Text(
+                            '${customer.totalTrips ?? 0}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       Card(
                         color: const Color(0xFF1A1A2E),
                         shape: RoundedRectangleBorder(

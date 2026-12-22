@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driveops_mobile/services/api_service.dart';
 import 'package:driveops_mobile/services/exceptions.dart';
@@ -22,12 +21,12 @@ class CustomerApiService {
         '${ApiConfig.customerEndpoint}/keycloak/$keycloakId',
       );
       return Customer.fromJson(response.data as Map<String, dynamic>);
-    } on DioException catch (e) {
+    } on ApiException catch (e) {
       // Only "profile does not exist" means onboarding is needed. Auth,
       // network, and server failures must surface as errors so the gate can
       // offer retry / re-login instead of creating a duplicate profile.
-      if (e.response?.statusCode == 404) return null;
-      throw ApiException.fromDioError(e);
+      if (e.statusCode == 404) return null;
+      rethrow;
     }
   }
 

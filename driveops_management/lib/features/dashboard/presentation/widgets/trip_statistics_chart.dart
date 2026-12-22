@@ -30,11 +30,18 @@ class TripStatisticsChart extends ConsumerWidget {
               data: (stats) => _buildChart(stats),
               loading: () => const SizedBox(
                 height: 180,
-                child: Center(child: CircularProgressIndicator(color: Color(0xFF3B82F6))),
+                child: Center(
+                  child: CircularProgressIndicator(color: Color(0xFF3B82F6)),
+                ),
               ),
               error: (_, __) => const SizedBox(
                 height: 180,
-                child: Center(child: Text('Failed to load', style: TextStyle(color: Colors.white54))),
+                child: Center(
+                  child: Text(
+                    'Failed to load',
+                    style: TextStyle(color: Colors.white54),
+                  ),
+                ),
               ),
             ),
           ],
@@ -46,12 +53,10 @@ class TripStatisticsChart extends ConsumerWidget {
   Widget _buildChart(Map<String, int> stats) {
     final completed = stats['completed'] ?? 0;
     final cancelled = stats['cancelled'] ?? 0;
-    final noDriver = stats['noDriverAvailable'] ?? 0;
-    final total = completed + cancelled + noDriver;
+    final total = completed + cancelled;
 
     final completedPercent = total > 0 ? (completed / total * 100) : 0.0;
     final cancelledPercent = total > 0 ? (cancelled / total * 100) : 0.0;
-    final noDriverPercent = total > 0 ? (noDriver / total * 100) : 0.0;
 
     return Column(
       children: [
@@ -84,17 +89,6 @@ class TripStatisticsChart extends ConsumerWidget {
                   ),
                   radius: 50,
                 ),
-                PieChartSectionData(
-                  value: noDriver.toDouble(),
-                  color: const Color(0xFFF59E0B),
-                  title: '${noDriverPercent.toStringAsFixed(0)}%',
-                  titleStyle: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                  radius: 50,
-                ),
               ],
             ),
           ),
@@ -105,7 +99,6 @@ class TripStatisticsChart extends ConsumerWidget {
           children: [
             _buildLegendItem('Completed', const Color(0xFF22C55E), completed),
             _buildLegendItem('Cancelled', const Color(0xFFEF4444), cancelled),
-            _buildLegendItem('No Driver', const Color(0xFFF59E0B), noDriver),
           ],
         ),
       ],
@@ -121,18 +114,12 @@ class TripStatisticsChart extends ConsumerWidget {
             Container(
               width: 12,
               height: 12,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-              ),
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
             const SizedBox(width: 6),
             Text(
               label,
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 12,
-              ),
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ],
         ),

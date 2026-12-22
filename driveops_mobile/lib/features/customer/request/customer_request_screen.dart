@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +10,7 @@ import 'package:driveops_mobile/features/customer/payment/payment_methods_screen
 import 'package:driveops_mobile/features/customer/payment/payment_providers.dart';
 import 'package:driveops_mobile/features/customer/providers/customer_providers.dart';
 import 'package:driveops_mobile/services/config_api_service.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/services/geocoding_api_service.dart';
 import 'package:driveops_mobile/shared/dtos/requests/trip_requests.dart';
 import 'package:driveops_mobile/shared/location/current_position_provider.dart';
@@ -71,8 +71,10 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
       });
       return;
     }
-    _searchDebounce =
-        Timer(const Duration(milliseconds: 500), () => _search(q));
+    _searchDebounce = Timer(
+      const Duration(milliseconds: 500),
+      () => _search(q),
+    );
   }
 
   Future<void> _search(String query) async {
@@ -140,8 +142,11 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
   // Pin + estimate + confirm
   // -------------------------------------------------------------------------
 
-  Future<void> _onMapTap(LatLng pin, LatLng currentPos,
-      {String? preResolvedAddress}) async {
+  Future<void> _onMapTap(
+    LatLng pin,
+    LatLng currentPos, {
+    String? preResolvedAddress,
+  }) async {
     setState(() {
       _dropoffPin = pin;
       _estimate = null;
@@ -154,13 +159,15 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
 
     try {
       final repo = ref.read(tripRepositoryProvider);
-      final estimate = await repo.estimateTrip(TripEstimateRequest(
-        pickupLatitude: currentPos.latitude,
-        pickupLongitude: currentPos.longitude,
-        dropoffLatitude: pin.latitude,
-        dropoffLongitude: pin.longitude,
-        tripType: TripType.standard.toInt(),
-      ));
+      final estimate = await repo.estimateTrip(
+        TripEstimateRequest(
+          pickupLatitude: currentPos.latitude,
+          pickupLongitude: currentPos.longitude,
+          dropoffLatitude: pin.latitude,
+          dropoffLongitude: pin.longitude,
+          tripType: TripType.standard.toInt(),
+        ),
+      );
       // Ignore stale results if the pin moved again while fetching.
       if (mounted && _dropoffPin == pin) {
         setState(() {
@@ -169,9 +176,8 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
         });
       }
     } catch (e) {
-      if (e is DioException) {
-        debugPrint('Estimate failed: ${e.response?.statusCode} '
-            '${e.response?.data ?? e.message}');
+      if (e is ApiException) {
+        debugPrint('Estimate failed: ${e.statusCode} ${e.message}');
       } else {
         debugPrint('Estimate failed: $e');
       }
@@ -200,8 +206,13 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
     );
     if (time == null || !mounted) return;
 
-    final picked =
-        DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    final picked = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
     if (!picked.isAfter(DateTime.now())) {
       _showSnack('Choose a pickup time in the future.');
       return;
@@ -226,26 +237,31 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
           '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}';
 
       final scheduledFor = _scheduledAt;
-      await ref.read(customerTripActionsProvider).requestTrip(CreateTripRequest(
-            customerId: customer.id,
-            tripType: TripType.standard.toInt(),
-            pickupLatitude: currentPos.latitude,
-            pickupLongitude: currentPos.longitude,
-            pickupAddress:
-                _pickupAddress ?? 'Current location (${fmt(currentPos)})',
-            dropoffLatitude: pin.latitude,
-            dropoffLongitude: pin.longitude,
-            dropoffAddress: _dropoffAddress ?? 'Pin (${fmt(pin)})',
-            paymentMethod: _paymentMethod.toInt(),
-            scheduledAt: scheduledFor,
-          ));
+      await ref
+          .read(customerTripActionsProvider)
+          .requestTrip(
+            CreateTripRequest(
+              customerId: customer.id,
+              tripType: TripType.standard.toInt(),
+              pickupLatitude: currentPos.latitude,
+              pickupLongitude: currentPos.longitude,
+              pickupAddress:
+                  _pickupAddress ?? 'Current location (${fmt(currentPos)})',
+              dropoffLatitude: pin.latitude,
+              dropoffLongitude: pin.longitude,
+              dropoffAddress: _dropoffAddress ?? 'Pin (${fmt(pin)})',
+              paymentMethod: _paymentMethod.toInt(),
+              scheduledAt: scheduledFor,
+            ),
+          );
 
       if (!mounted) return;
       if (scheduledFor != null) {
         // A future reservation is not an active trip yet; it appears in history.
         _showSnack(
-            'Trip scheduled for ${_formatSchedule(scheduledFor)}. '
-            'Find it in your trip history.');
+          'Trip scheduled for ${_formatSchedule(scheduledFor)}. '
+          'Find it in your trip history.',
+        );
         context.go('/customer');
       } else {
         context.go('/customer/trip');
@@ -253,30 +269,26 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
     } on StateError catch (e) {
       _showSnack(e.message);
       if (mounted) context.go('/customer/trip');
-    } on DioException catch (e) {
-      debugPrint('Trip creation failed: ${e.response?.statusCode} '
-          '${e.response?.data ?? e.message}');
-      if (e.response?.statusCode == 409) {
+    } on ApiException catch (e) {
+      debugPrint('Trip creation failed: ${e.statusCode} ${e.message}');
+      if (e.statusCode == 409) {
         // Server-side one-trip guard (double-tap / second device race).
         _showSnack('You already have an active trip.');
         ref.invalidate(customerActiveTripProvider);
         ref.invalidate(customerTripsProvider);
-      } else if (e.response?.statusCode == 400) {
+      } else if (e.statusCode == 400) {
         // Business precondition (e.g. the server-side no-saved-card guard).
-        final data = e.response?.data;
-        final message =
-            data is Map<String, dynamic> ? data['message'] as String? : null;
+        final data = e.details;
+        final message = data is Map ? data['message'] as String? : null;
         final code =
-            data is Map<String, dynamic> ? data['code'] as String? : null;
+            e.serverCode ?? (data is Map ? data['code'] as String? : null);
         if (code == 'card_required') {
           _showSnack(
-            message ?? 'Add a card first — Profile → Payment methods.',
+            message ?? 'Add a card first - Profile → Payment methods.',
             action: SnackBarAction(
               label: 'Add card',
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const PaymentMethodsScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => const PaymentMethodsScreen()),
               ),
             ),
           );
@@ -284,7 +296,12 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
           _showSnack(message ?? 'Could not create the trip. Please try again.');
         }
       } else {
-        _showSnack('Could not create the trip. Please try again.');
+        _showSnack(
+          userFacingErrorMessage(
+            e,
+            fallback: 'Could not create the trip. Please try again.',
+          ),
+        );
       }
     } catch (e) {
       debugPrint('Trip creation failed: $e');
@@ -303,16 +320,16 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
 
   void _showSnack(String message, {SnackBarAction? action}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), action: action),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message), action: action));
   }
 
   /// Card trips are charged off-session to a saved card — require one upfront
   /// (the API enforces this too with a 400 as the race-safe backstop).
   void _onPaymentMethodChanged(PaymentMethod method) {
-    final isCard = method == PaymentMethod.creditCard ||
-        method == PaymentMethod.debitCard;
+    final isCard =
+        method == PaymentMethod.creditCard || method == PaymentMethod.debitCard;
     if (isCard) {
       final cards = ref.read(savedCardsProvider).value;
       if (cards == null || cards.isEmpty) {
@@ -340,9 +357,12 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
         title: const Text('Request a trip'),
       ),
       body: switch (positionAsync) {
-        AsyncValue(hasError: true, :final error) => _LocationError(error: error),
+        AsyncValue(hasError: true, :final error) => _LocationError(
+          error: error,
+        ),
         AsyncValue(value: null) => const Center(
-            child: CircularProgressIndicator(color: Color(0xFF3B82F6))),
+          child: CircularProgressIndicator(color: Color(0xFF3B82F6)),
+        ),
         _ => _buildMap(positionAsync.value!),
       },
     );
@@ -368,14 +388,20 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
                 fallbackStart: position.latLng,
                 fallbackEnd: pin,
               ),
-            CircleLayer(circles: [
-              currentLocationAccuracyCircle(
-                  position.latLng, position.accuracyMeters),
-            ]),
-            MarkerLayer(markers: [
-              currentLocationMarker(position.latLng),
-              if (pin != null) dropoffMarker(pin),
-            ]),
+            CircleLayer(
+              circles: [
+                currentLocationAccuracyCircle(
+                  position.latLng,
+                  position.accuracyMeters,
+                ),
+              ],
+            ),
+            MarkerLayer(
+              markers: [
+                currentLocationMarker(position.latLng),
+                if (pin != null) dropoffMarker(pin),
+              ],
+            ),
           ],
         ),
         // Address search bar + results.
@@ -398,10 +424,15 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
                   style: const TextStyle(color: Colors.white, fontSize: 14),
                   decoration: InputDecoration(
                     hintText: 'Search for an address',
-                    hintStyle:
-                        const TextStyle(color: Colors.white38, fontSize: 14),
-                    prefixIcon: const Icon(Icons.search,
-                        color: Colors.white38, size: 20),
+                    hintStyle: const TextStyle(
+                      color: Colors.white38,
+                      fontSize: 14,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: Colors.white38,
+                      size: 20,
+                    ),
                     suffixIcon: _searching
                         ? const Padding(
                             padding: EdgeInsets.all(12),
@@ -415,19 +446,24 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
                             ),
                           )
                         : (_searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear,
-                                    color: Colors.white38, size: 18),
-                                tooltip: 'Clear search',
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _searchResults = []);
-                                },
-                              )
-                            : null),
+                              ? IconButton(
+                                  icon: const Icon(
+                                    Icons.clear,
+                                    color: Colors.white38,
+                                    size: 18,
+                                  ),
+                                  tooltip: 'Clear search',
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchResults = []);
+                                  },
+                                )
+                              : null),
                     border: InputBorder.none,
                     contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
                   ),
                 ),
               ),
@@ -448,17 +484,21 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
                       final r = _searchResults[i];
                       return ListTile(
                         dense: true,
-                        leading: const Icon(Icons.place_outlined,
-                            color: Colors.white38, size: 18),
+                        leading: const Icon(
+                          Icons.place_outlined,
+                          color: Colors.white38,
+                          size: 18,
+                        ),
                         title: Text(
                           r.displayName,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              color: Colors.white, fontSize: 13),
+                            color: Colors.white,
+                            fontSize: 13,
+                          ),
                         ),
-                        onTap: () =>
-                            _selectSearchResult(r, position.latLng),
+                        onTap: () => _selectSearchResult(r, position.latLng),
                       );
                     },
                   ),
@@ -493,8 +533,11 @@ class _CustomerRequestScreenState extends ConsumerState<CustomerRequestScreen> {
             heroTag: 'recenter',
             backgroundColor: const Color(0xFF252538),
             onPressed: () => _recenter(position.latLng),
-            child: const Icon(Icons.my_location,
-                color: Color(0xFF3B82F6), size: 20),
+            child: const Icon(
+              Icons.my_location,
+              color: Color(0xFF3B82F6),
+              size: 20,
+            ),
           ),
         ),
         if (pin != null)
@@ -584,7 +627,11 @@ class _EstimateCard extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white54, size: 20),
+                  icon: const Icon(
+                    Icons.close,
+                    color: Colors.white54,
+                    size: 20,
+                  ),
                   tooltip: 'Clear destination',
                   onPressed: confirming ? null : onClear,
                 ),
@@ -594,8 +641,11 @@ class _EstimateCard extends StatelessWidget {
             if (dropoffAddress != null) ...[
               Row(
                 children: [
-                  const Icon(Icons.location_on,
-                      color: Color(0xFFEF4444), size: 16),
+                  const Icon(
+                    Icons.location_on,
+                    color: Color(0xFFEF4444),
+                    size: 16,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -603,7 +653,9 @@ class _EstimateCard extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                          color: Colors.white70, fontSize: 13),
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 ],
@@ -614,8 +666,7 @@ class _EstimateCard extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),
                 child: Center(
-                  child:
-                      CircularProgressIndicator(color: Color(0xFF3B82F6)),
+                  child: CircularProgressIndicator(color: Color(0xFF3B82F6)),
                 ),
               )
             else ...[
@@ -678,8 +729,9 @@ class _EstimateCard extends StatelessWidget {
                   _PaymentChip(
                     label: scheduledAt == null
                         ? 'Schedule'
-                        : DateFormat('MMM d, HH:mm')
-                            .format(scheduledAt!.toLocal()),
+                        : DateFormat(
+                            'MMM d, HH:mm',
+                          ).format(scheduledAt!.toLocal()),
                     icon: Icons.schedule,
                     selected: scheduledAt != null,
                     onSelected: onPickSchedule,
@@ -713,7 +765,9 @@ class _EstimateCard extends StatelessWidget {
                               ? 'Confirm pickup'
                               : 'Schedule trip',
                           style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w600),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                 ),
               ),
@@ -751,16 +805,12 @@ class _PaymentChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: selected ? accent : Colors.white12,
-            ),
+            border: Border.all(color: selected ? accent : Colors.white12),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon,
-                  size: 15,
-                  color: selected ? accent : Colors.white54),
+              Icon(icon, size: 15, color: selected ? accent : Colors.white54),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -820,24 +870,24 @@ class _LocationError extends ConsumerWidget {
 
     final (icon, title, message, actionLabel) = switch (state) {
       LocationPermissionState.serviceDisabled => (
-          Icons.location_off_outlined,
-          'Location is turned off',
-          'Enable location services so the map can show your position.',
-          'Turn on location'
-        ),
+        Icons.location_off_outlined,
+        'Location is turned off',
+        'Enable location services so the map can show your position.',
+        'Turn on location',
+      ),
       LocationPermissionState.deniedForever => (
-          Icons.location_disabled_outlined,
-          'Location permission blocked',
-          'The permission was permanently denied. Enable it in the app '
-              'settings to use the map.',
-          'Open app settings'
-        ),
+        Icons.location_disabled_outlined,
+        'Location permission blocked',
+        'The permission was permanently denied. Enable it in the app '
+            'settings to use the map.',
+        'Open app settings',
+      ),
       _ => (
-          Icons.location_searching,
-          'Location permission needed',
-          'DriveOps needs your position to pick you up.',
-          'Grant permission'
-        ),
+        Icons.location_searching,
+        'Location permission needed',
+        'DriveOps needs your position to pick you up.',
+        'Grant permission',
+      ),
     };
 
     return Center(
@@ -848,16 +898,21 @@ class _LocationError extends ConsumerWidget {
           children: [
             Icon(icon, size: 56, color: const Color(0xFF3B82F6)),
             const SizedBox(height: 16),
-            Text(title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600)),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(height: 8),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white54, fontSize: 13)),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white54, fontSize: 13),
+            ),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: () async {
@@ -873,7 +928,8 @@ class _LocationError extends ConsumerWidget {
                 ref.invalidate(currentPositionProvider);
               },
               style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF3B82F6)),
+                backgroundColor: const Color(0xFF3B82F6),
+              ),
               child: Text(actionLabel),
             ),
           ],

@@ -11,11 +11,9 @@ class TripStatusChip extends StatelessWidget {
     final (label, color) = switch (status) {
       TripStatus.requested => ('Requested', const Color(0xFF3B82F6)),
       TripStatus.assigned => ('Assigned', const Color(0xFF8B5CF6)),
-      TripStatus.driverEnRoute => ('En Route', const Color(0xFF06B6D4)),
       TripStatus.inProgress => ('In Progress', const Color(0xFF06B6D4)),
       TripStatus.completed => ('Completed', const Color(0xFF22C55E)),
       TripStatus.cancelled => ('Cancelled', const Color(0xFFEF4444)),
-      TripStatus.noDriverAvailable => ('No Driver', const Color(0xFF6B7280)),
       TripStatus.declined => ('Declined', const Color(0xFFF59E0B)),
     };
 

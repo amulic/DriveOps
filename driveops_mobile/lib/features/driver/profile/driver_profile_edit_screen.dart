@@ -1,6 +1,6 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/shared/dtos/requests/driver_requests.dart';
 import 'package:driveops_mobile/shared/models/driver.dart';
 import 'package:driveops_mobile/shared/providers/repository_providers.dart';
@@ -41,7 +41,9 @@ class _DriverProfileEditScreenState
     _email = TextEditingController(text: d.email);
     _phone = TextEditingController(text: d.phoneNumber);
     _emergencyName = TextEditingController(text: d.emergencyContactName ?? '');
-    _emergencyPhone = TextEditingController(text: d.emergencyContactPhone ?? '');
+    _emergencyPhone = TextEditingController(
+      text: d.emergencyContactPhone ?? '',
+    );
     _photoUrl = TextEditingController(text: d.profileImageUrl ?? '');
   }
 
@@ -75,7 +77,9 @@ class _DriverProfileEditScreenState
     });
 
     try {
-      await ref.read(driverRepositoryProvider).updateOwnProfile(
+      await ref
+          .read(driverRepositoryProvider)
+          .updateOwnProfile(
             UpdateOwnDriverProfileRequest(
               firstName: _firstName.text.trim(),
               lastName: _lastName.text.trim(),
@@ -88,18 +92,20 @@ class _DriverProfileEditScreenState
           );
       ref.invalidate(currentDriverProvider);
       if (mounted) Navigator.of(context).pop(true);
-    } on DioException catch (e) {
-      final data = e.response?.data;
-      final message = data is Map<String, dynamic>
-          ? data['message'] as String?
-          : null;
+    } on ApiException catch (e) {
       if (mounted) {
-        setState(() =>
-            _error = message ?? 'Could not save your profile. Please try again.');
+        setState(
+          () => _error = userFacingErrorMessage(
+            e,
+            fallback: 'Could not save your profile. Please try again.',
+          ),
+        );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not save your profile. Please try again.');
+        setState(
+          () => _error = 'Could not save your profile. Please try again.',
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -124,9 +130,10 @@ class _DriverProfileEditScreenState
               const Text(
                 'Personal details',
                 style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600),
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 6),
               const Text(
@@ -135,40 +142,66 @@ class _DriverProfileEditScreenState
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               const SizedBox(height: 20),
-              Row(children: [
-                Expanded(child: _field(_firstName, 'First name',
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Required'
-                        : null)),
-                const SizedBox(width: 12),
-                Expanded(child: _field(_lastName, 'Last name',
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Required'
-                        : null)),
-              ]),
+              Row(
+                children: [
+                  Expanded(
+                    child: _field(
+                      _firstName,
+                      'First name',
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _field(
+                      _lastName,
+                      'Last name',
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
-              _field(_email, 'Email (optional)',
-                  keyboardType: TextInputType.emailAddress,
-                  validator: _validateEmail),
+              _field(
+                _email,
+                'Email (optional)',
+                keyboardType: TextInputType.emailAddress,
+                validator: _validateEmail,
+              ),
               const SizedBox(height: 12),
-              _field(_phone, 'Phone number',
-                  keyboardType: TextInputType.phone,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Phone number is required'
-                      : null),
+              _field(
+                _phone,
+                'Phone number',
+                keyboardType: TextInputType.phone,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Phone number is required'
+                    : null,
+              ),
               const SizedBox(height: 12),
               _field(_emergencyName, 'Emergency contact name (optional)'),
               const SizedBox(height: 12),
-              _field(_emergencyPhone, 'Emergency contact phone (optional)',
-                  keyboardType: TextInputType.phone),
+              _field(
+                _emergencyPhone,
+                'Emergency contact phone (optional)',
+                keyboardType: TextInputType.phone,
+              ),
               const SizedBox(height: 12),
-              _field(_photoUrl, 'Profile photo URL (optional)',
-                  keyboardType: TextInputType.url),
+              _field(
+                _photoUrl,
+                'Profile photo URL (optional)',
+                keyboardType: TextInputType.url,
+              ),
               if (_error != null) ...[
                 const SizedBox(height: 16),
-                Text(_error!,
-                    style: const TextStyle(
-                        color: Color(0xFFEF4444), fontSize: 13)),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Color(0xFFEF4444),
+                    fontSize: 13,
+                  ),
+                ),
               ],
               const SizedBox(height: 24),
               SizedBox(
@@ -180,17 +213,22 @@ class _DriverProfileEditScreenState
                     backgroundColor: const Color(0xFF3B82F6),
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   child: _saving
                       ? const SizedBox(
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
-                      : const Text('Save changes',
-                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      : const Text(
+                          'Save changes',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
                 ),
               ),
             ],

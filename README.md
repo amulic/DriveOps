@@ -262,7 +262,7 @@ Invoke-RestMethod 'http://localhost:5032/api/trip/estimate' -Method Post -Header
 
 - `POST /api/trip` kao customer za sebe → `201/200`, status `Requested`, `PaymentStatus=Pending`, objavljuje `trip.requested`.
 - `customerId` tuđi → `403`.
-- Customer već ima aktivnu vožnju (`Requested/Assigned/DriverEnRoute/InProgress`) → `409`.
+- Customer već ima aktivnu vožnju (`Requested/Assigned/InProgress`) → `409`.
 - Card/DebitCard bez spremljene kartice → `400`.
 - Preduga adresa (>500) / prazna adresa → `400`.
 - Pad OSRM-a → `502`.
@@ -270,7 +270,7 @@ Invoke-RestMethod 'http://localhost:5032/api/trip/estimate' -Method Post -Header
 **Lifecycle (testirati strogo redom)**
 
 1. `GET /api/trip/{id}/recommended-drivers?count=5` (admin/dispatcher) → rangirana lista; provjeriti `score`, `distanceScore`, `ratingScore`, `vehicleId`, `vehiclePlate`.
-   - za vožnju koja nije `Requested`/`NoDriverAvailable` → `400`.
+   - za vožnju koja nije `Requested` → `400`.
 2. `POST /api/trip/{id}/assign` (admin/dispatcher) → `Assigned`, vozač `OnTrip`, vozilo `InUse`, event `trip.assigned`.
    - vožnja nije `Requested` → `400`.
 3. `POST /api/trip/{id}/start` kao dodijeljeni vozač → `InProgress`, `PickupTime` postavljen, event `trip.started`.

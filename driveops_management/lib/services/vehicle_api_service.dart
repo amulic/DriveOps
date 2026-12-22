@@ -16,17 +16,19 @@ class VehicleApiService {
   VehicleApiService(this._api);
 
   Future<List<Vehicle>> getAllVehicles() async {
-    final response = await _api.get(ApiConfig.vehicleEndpoint, queryParameters: {'pageSize': 100});
-    final data = response.data as Map<String, dynamic>;
-    final items = data['items'] as List<dynamic>;
-    return items.map((json) => Vehicle.fromJson(json as Map<String, dynamic>)).toList();
+    final items = await _api.getAllPages(ApiConfig.vehicleEndpoint);
+    return items
+        .map((json) => Vehicle.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
   Future<List<Vehicle>> getAvailableVehicles() async {
-    final response = await _api.get('${ApiConfig.vehicleEndpoint}/available', queryParameters: {'pageSize': 100});
-    final data = response.data as Map<String, dynamic>;
-    final items = data['items'] as List<dynamic>;
-    return items.map((json) => Vehicle.fromJson(json as Map<String, dynamic>)).toList();
+    final items = await _api.getAllPages(
+      '${ApiConfig.vehicleEndpoint}/available',
+    );
+    return items
+        .map((json) => Vehicle.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
   Future<Vehicle> getVehicle(String id) async {
@@ -59,7 +61,9 @@ class VehicleApiService {
   }
 
   Future<Vehicle> unassignVehicle(String id) async {
-    final response = await _api.post('${ApiConfig.vehicleEndpoint}/$id/unassign');
+    final response = await _api.post(
+      '${ApiConfig.vehicleEndpoint}/$id/unassign',
+    );
     return Vehicle.fromJson(response.data as Map<String, dynamic>);
   }
 
@@ -75,7 +79,9 @@ class VehicleApiService {
     final data = response.data as Map<String, dynamic>;
     final items = data['items'] as List<dynamic>;
     return items
-        .map((json) => VehicleServiceRecord.fromJson(json as Map<String, dynamic>))
+        .map(
+          (json) => VehicleServiceRecord.fromJson(json as Map<String, dynamic>),
+        )
         .toList();
   }
 
@@ -91,10 +97,15 @@ class VehicleApiService {
   }
 
   Future<List<VehicleServiceReminder>> getServiceReminders() async {
-    final response = await _api.get('${ApiConfig.vehicleEndpoint}/service-reminders');
+    final response = await _api.get(
+      '${ApiConfig.vehicleEndpoint}/service-reminders',
+    );
     final data = response.data as List<dynamic>;
     return data
-        .map((json) => VehicleServiceReminder.fromJson(json as Map<String, dynamic>))
+        .map(
+          (json) =>
+              VehicleServiceReminder.fromJson(json as Map<String, dynamic>),
+        )
         .toList();
   }
 }

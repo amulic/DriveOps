@@ -25,6 +25,7 @@ namespace DriveOps.API.ControllerDtos.Response
         public DateTime? DropoffTime { get; set; }
         public decimal? EstimatedDistance { get; set; }
         public decimal? ActualDistance { get; set; }
+        public DistanceSource? ActualDistanceSource { get; set; }
         public int? EstimatedDuration { get; set; }
         public int? ActualDuration { get; set; }
         public decimal? EstimatedFare { get; set; }
@@ -35,6 +36,8 @@ namespace DriveOps.API.ControllerDtos.Response
         public int? DriverRating { get; set; }
         public string? CancellationReason { get; set; }
         public DateTime? CreatedAt { get; set; }
+        public bool? CanClaim { get; set; }
+        public string? ClaimBlockedReason { get; set; }
     }
 
     public class TripEstimateResponse

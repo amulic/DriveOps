@@ -13,12 +13,7 @@ class CustomerApiService {
   CustomerApiService(this._api);
 
   Future<List<Customer>> getAllCustomers() async {
-    final response = await _api.get(
-      ApiConfig.customerEndpoint,
-      queryParameters: {'pageSize': 100},
-    );
-    final data = response.data as Map<String, dynamic>;
-    final items = data['items'] as List<dynamic>;
+    final items = await _api.getAllPages(ApiConfig.customerEndpoint);
     return items
         .map((json) => Customer.fromJson(json as Map<String, dynamic>))
         .toList();

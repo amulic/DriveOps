@@ -6,6 +6,7 @@ import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:driveops_mobile/config/stripe_config.dart';
 import 'package:driveops_mobile/features/customer/providers/customer_providers.dart';
 import 'package:driveops_mobile/services/cache_service.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/services/payment_api_service.dart';
 import 'package:driveops_mobile/shared/models/saved_card.dart';
 import 'package:driveops_mobile/shared/providers/repository_providers.dart';
@@ -132,19 +133,18 @@ String? paymentErrorMessage(Object error, [StackTrace? stackTrace]) {
     return 'Payment failed (${error.error.stripeErrorCode ?? code.name}). '
         'Please try again.';
   }
-  if (error is DioException) {
-    final response = error.response;
-    if (response == null) {
+  if (error is ApiException) {
+    if (error.code == ApiErrorCode.networkError || error.statusCode == null) {
       return 'Could not reach the server. Check your connection and try again.';
     }
-    final data = response.data;
-    final serverMessage = data is Map<String, dynamic>
-        ? data['message'] as String?
-        : null;
-    if (serverMessage != null && serverMessage.isNotEmpty) {
-      return serverMessage;
+    return error.message;
+  }
+  if (error is DioException) {
+    final mapped = ApiException.fromDioError(error);
+    if (mapped.code == ApiErrorCode.networkError || mapped.statusCode == null) {
+      return 'Could not reach the server. Check your connection and try again.';
     }
-    return 'Payment failed (HTTP ${response.statusCode}). Please try again.';
+    return mapped.message;
   }
   return 'Payment failed. Please try again. (${error.runtimeType})';
 }

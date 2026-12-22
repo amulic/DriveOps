@@ -44,6 +44,8 @@ public partial class Trip
 
     public decimal? ActualDistance { get; set; }
 
+    public DistanceSource? ActualDistanceSource { get; set; }
+
     public int? EstimatedDuration { get; set; }
 
     public int? ActualDuration { get; set; }

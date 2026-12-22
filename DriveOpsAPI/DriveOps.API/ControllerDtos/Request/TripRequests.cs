@@ -26,6 +26,7 @@ namespace DriveOps.API.ControllerDtos.Request
     public class CompleteTripRequest
     {
         public decimal ActualDistance { get; set; }
+        public DistanceSource DistanceSource { get; set; } = DistanceSource.Gps;
     }
 
     public class CancelTripRequest

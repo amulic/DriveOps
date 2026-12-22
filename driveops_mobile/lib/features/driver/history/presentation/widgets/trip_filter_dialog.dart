@@ -16,8 +16,9 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
   late TripStatus? _status = widget.current.status;
   late DateTime? _from = widget.current.from;
   late DateTime? _to = widget.current.to;
-  late final TextEditingController _queryController =
-      TextEditingController(text: widget.current.query);
+  late final TextEditingController _queryController = TextEditingController(
+    text: widget.current.query,
+  );
 
   @override
   void dispose() {
@@ -47,8 +48,9 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
     }
   }
 
-  String _fmtDate(DateTime? d) =>
-      d == null ? 'Any' : '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  String _fmtDate(DateTime? d) => d == null
+      ? 'Any'
+      : '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -70,17 +72,21 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
               ),
             ),
             const SizedBox(height: 20),
-            const Text('Status',
-                style: TextStyle(color: Colors.white54, fontSize: 13)),
+            const Text(
+              'Status',
+              style: TextStyle(color: Colors.white54, fontSize: 13),
+            ),
             const SizedBox(height: 8),
             DropdownButtonFormField<TripStatus?>(
               initialValue: _status,
               dropdownColor: const Color(0xFF252538),
               decoration: _inputDecoration(),
               items: [
-                const DropdownMenuItem(value: null, child: Text('All statuses')),
-                // DriverEnRoute and NoDriverAvailable are never assigned by the
-                // server, so they are not offered as history filters.
+                const DropdownMenuItem(
+                  value: null,
+                  child: Text('All statuses'),
+                ),
+                // Only statuses the server can actually assign are offered.
                 ...const [
                   TripStatus.requested,
                   TripStatus.assigned,
@@ -88,10 +94,10 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
                   TripStatus.completed,
                   TripStatus.cancelled,
                   TripStatus.declined,
-                ].map((s) => DropdownMenuItem(
-                      value: s,
-                      child: Text(_statusLabel(s)),
-                    )),
+                ].map(
+                  (s) =>
+                      DropdownMenuItem(value: s, child: Text(_statusLabel(s))),
+                ),
               ],
               onChanged: (v) => setState(() => _status = v),
             ),
@@ -99,19 +105,29 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
             Row(
               children: [
                 Expanded(
-                  child: _dateField('From', _from, () => _pickDate(isFrom: true),
-                      () => setState(() => _from = null)),
+                  child: _dateField(
+                    'From',
+                    _from,
+                    () => _pickDate(isFrom: true),
+                    () => setState(() => _from = null),
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _dateField('To', _to, () => _pickDate(isFrom: false),
-                      () => setState(() => _to = null)),
+                  child: _dateField(
+                    'To',
+                    _to,
+                    () => _pickDate(isFrom: false),
+                    () => setState(() => _to = null),
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
-            const Text('Search',
-                style: TextStyle(color: Colors.white54, fontSize: 13)),
+            const Text(
+              'Search',
+              style: TextStyle(color: Colors.white54, fontSize: 13),
+            ),
             const SizedBox(height: 8),
             TextField(
               controller: _queryController,
@@ -119,24 +135,30 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
               decoration: _inputDecoration().copyWith(
                 hintText: 'Address or customer name...',
                 hintStyle: const TextStyle(color: Colors.white24),
-                prefixIcon:
-                    const Icon(Icons.search, color: Colors.white38, size: 20),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  color: Colors.white38,
+                  size: 20,
+                ),
               ),
             ),
             const SizedBox(height: 24),
             Row(
               children: [
                 TextButton(
-                  onPressed: () =>
-                      Navigator.pop(context, const TripFilter()),
-                  child: const Text('Clear all',
-                      style: TextStyle(color: Colors.white54)),
+                  onPressed: () => Navigator.pop(context, const TripFilter()),
+                  child: const Text(
+                    'Clear all',
+                    style: TextStyle(color: Colors.white54),
+                  ),
                 ),
                 const Spacer(),
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel',
-                      style: TextStyle(color: Colors.white54)),
+                  child: const Text(
+                    'Cancel',
+                    style: TextStyle(color: Colors.white54),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
@@ -173,25 +195,29 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
         borderRadius: BorderRadius.circular(8),
         borderSide: BorderSide.none,
       ),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     );
   }
 
   Widget _dateField(
-      String label, DateTime? value, VoidCallback onTap, VoidCallback onClear) {
+    String label,
+    DateTime? value,
+    VoidCallback onTap,
+    VoidCallback onClear,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: const TextStyle(color: Colors.white54, fontSize: 13)),
+        Text(
+          label,
+          style: const TextStyle(color: Colors.white54, fontSize: 13),
+        ),
         const SizedBox(height: 8),
         InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(8),
           child: Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             decoration: BoxDecoration(
               color: const Color(0xFF252538),
               borderRadius: BorderRadius.circular(8),
@@ -210,12 +236,18 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
                 if (value != null)
                   GestureDetector(
                     onTap: onClear,
-                    child: const Icon(Icons.close,
-                        size: 16, color: Colors.white38),
+                    child: const Icon(
+                      Icons.close,
+                      size: 16,
+                      color: Colors.white38,
+                    ),
                   )
                 else
-                  const Icon(Icons.calendar_today,
-                      size: 16, color: Colors.white38),
+                  const Icon(
+                    Icons.calendar_today,
+                    size: 16,
+                    color: Colors.white38,
+                  ),
               ],
             ),
           ),
@@ -225,13 +257,11 @@ class _TripFilterDialogState extends State<TripFilterDialog> {
   }
 
   String _statusLabel(TripStatus s) => switch (s) {
-        TripStatus.requested => 'Requested',
-        TripStatus.assigned => 'Assigned',
-        TripStatus.driverEnRoute => 'Driver en route',
-        TripStatus.inProgress => 'In progress',
-        TripStatus.completed => 'Completed',
-        TripStatus.cancelled => 'Cancelled',
-        TripStatus.noDriverAvailable => 'No driver available',
-        TripStatus.declined => 'Declined',
-      };
+    TripStatus.requested => 'Requested',
+    TripStatus.assigned => 'Assigned',
+    TripStatus.inProgress => 'In progress',
+    TripStatus.completed => 'Completed',
+    TripStatus.cancelled => 'Cancelled',
+    TripStatus.declined => 'Declined',
+  };
 }

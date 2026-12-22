@@ -20,11 +20,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   _RangePreset _preset = _RangePreset.allTime;
   bool _generatingTrips = false;
   bool _generatingScoreboard = false;
+  bool _generatingVehicleUsage = false;
 
   @override
   Widget build(BuildContext context) {
     final tripsReport = ref.watch(tripsReportProvider);
     final scoreboard = ref.watch(driverScoreboardReportProvider);
+    final vehicleUsage = ref.watch(vehicleUsageReportProvider);
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F0F1A),
@@ -40,6 +42,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   _buildTripsReportCard(tripsReport),
                   const SizedBox(height: 16),
                   _buildScoreboardCard(scoreboard),
+                  const SizedBox(height: 16),
+                  _buildVehicleUsageCard(vehicleUsage),
                 ],
               ),
             ),
@@ -95,7 +99,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Trip volume and revenue for a selected period, with a daily breakdown.',
+                    'Trip volume, paid revenue and calculated fares for a selected period, with a daily breakdown.',
                     style: TextStyle(fontSize: 12, color: Colors.white54),
                   ),
                 ],
@@ -124,7 +128,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               _statTile('Total trips', data.totalTrips.toString()),
               _statTile('Completed', data.completed.toString()),
               _statTile('Cancelled', data.cancelled.toString()),
-              _statTile('Revenue', _formatMoney(data.revenue)),
+              _statTile('Revenue (paid)', _formatMoney(data.revenue)),
+              _statTile('Calculated fares', _formatMoney(data.calculatedTotal)),
             ],
           ),
           loading: () => const Padding(
@@ -248,6 +253,170 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildVehicleUsageCard(
+    AsyncValue<List<VehicleUsageStats>> usageAsync,
+  ) {
+    return _sectionCard(
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionIcon(Icons.directions_car_rounded),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Fleet Utilization by Vehicle',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'Completed trips, distance, driving time, utilization and paid revenue per vehicle for the selected period. Utilization is driving time over elapsed period time.',
+                    style: TextStyle(fontSize: 12, color: Colors.white54),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        usageAsync.when(
+          data: (stats) => stats.isEmpty
+              ? const Text(
+                  'No vehicles available for this report.',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                )
+              : Column(
+                  children: [
+                    _vehicleUsageRow(
+                      label: 'Vehicle',
+                      trips: 'Trips',
+                      distance: 'Distance',
+                      drivingTime: 'Driving time',
+                      utilization: 'Utilization',
+                      revenue: 'Revenue',
+                      isHeader: true,
+                    ),
+                    ...stats.map(
+                      (stat) => _vehicleUsageRow(
+                        label: stat.label,
+                        trips: stat.trips.toString(),
+                        distance: _formatDistance(stat.distanceKm),
+                        drivingTime: _formatDrivingTime(stat.drivingMinutes),
+                        utilization:
+                            '${stat.utilizationPercent.toStringAsFixed(1)}%',
+                        revenue: _formatMoney(stat.revenue),
+                      ),
+                    ),
+                  ],
+                ),
+          loading: () => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: SizedBox(
+              height: 20,
+              width: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFF3B82F6),
+              ),
+            ),
+          ),
+          error: (_, _) => const Text(
+            'Failed to load vehicle usage data.',
+            style: TextStyle(color: Color(0xFFEF4444), fontSize: 12),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            onPressed: _generatingVehicleUsage ? null : _printVehicleUsage,
+            icon: _generatingVehicleUsage
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.print_rounded, size: 18),
+            label: Text(
+              _generatingVehicleUsage ? 'Generating...' : 'Print / Save PDF',
+            ),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF3B82F6),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _vehicleUsageRow({
+    required String label,
+    required String trips,
+    required String distance,
+    required String drivingTime,
+    required String utilization,
+    required String revenue,
+    bool isHeader = false,
+  }) {
+    final style = TextStyle(
+      fontSize: 12,
+      color: isHeader ? Colors.white54 : Colors.white,
+      fontWeight: isHeader ? FontWeight.w600 : FontWeight.normal,
+    );
+    final valueStyle = TextStyle(
+      fontSize: 12,
+      color: isHeader ? Colors.white54 : Colors.white70,
+      fontWeight: isHeader ? FontWeight.w600 : FontWeight.normal,
+    );
+
+    Widget cell(
+      String text,
+      int flex,
+      TextStyle cellStyle, {
+      bool right = false,
+    }) {
+      return Expanded(
+        flex: flex,
+        child: Text(
+          text,
+          textAlign: right ? TextAlign.right : TextAlign.left,
+          style: cellStyle,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: isHeader ? Colors.white24 : Colors.white10),
+        ),
+      ),
+      child: Row(
+        children: [
+          cell(label, 3, style),
+          cell(trips, 1, valueStyle, right: true),
+          cell(distance, 2, valueStyle, right: true),
+          cell(drivingTime, 2, valueStyle, right: true),
+          cell(utilization, 2, valueStyle, right: true),
+          cell(revenue, 2, valueStyle, right: true),
+        ],
+      ),
     );
   }
 
@@ -385,7 +554,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     setState(() => _generatingTrips = true);
     try {
       final bytes = await ReportPdfService.buildTripsReportPdf(
-          data, ref.read(currencyCodeProvider));
+        data,
+        ref.read(currencyCodeProvider),
+      );
       await Printing.layoutPdf(
         name: _fileName('trips-report'),
         onLayout: (_) async => bytes,
@@ -412,7 +583,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     setState(() => _generatingScoreboard = true);
     try {
       final bytes = await ReportPdfService.buildDriverScoreboardPdf(
-          drivers, ref.read(currencyCodeProvider));
+        drivers,
+        ref.read(currencyCodeProvider),
+      );
       await Printing.layoutPdf(
         name: _fileName('driver-scoreboard'),
         onLayout: (_) async => bytes,
@@ -423,6 +596,39 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       );
     } finally {
       if (mounted) setState(() => _generatingScoreboard = false);
+    }
+  }
+
+  Future<void> _printVehicleUsage() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final stats = ref.read(vehicleUsageReportProvider).value;
+    if (stats == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Vehicle usage data is not available yet.'),
+        ),
+      );
+      return;
+    }
+    final range = ref.read(reportDateRangeProvider);
+
+    setState(() => _generatingVehicleUsage = true);
+    try {
+      final bytes = await ReportPdfService.buildVehicleUtilizationPdf(
+        stats,
+        range,
+        ref.read(currencyCodeProvider),
+      );
+      await Printing.layoutPdf(
+        name: _fileName('vehicle-utilization'),
+        onLayout: (_) async => bytes,
+      );
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to generate report: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _generatingVehicleUsage = false);
     }
   }
 
@@ -437,4 +643,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   String _formatMoney(double value) =>
       formatMoney(value, ref.read(currencyCodeProvider));
+
+  String _formatDistance(double km) => '${km.toStringAsFixed(1)} km';
+
+  String _formatDrivingTime(int minutes) {
+    final hours = minutes ~/ 60;
+    final remainingMinutes = minutes % 60;
+    if (hours == 0) return '${remainingMinutes}m';
+    return '${hours}h ${remainingMinutes}m';
+  }
 }

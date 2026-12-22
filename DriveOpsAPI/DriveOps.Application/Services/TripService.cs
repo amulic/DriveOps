@@ -120,13 +120,23 @@ namespace DriveOps.Application.Services
             };
         }
 
-        public async Task<PaginatedResult<TripDto>> GetOpenTripsAsync(int page = 1, int pageSize = 20)
+        public async Task<PaginatedResult<TripDto>> GetOpenTripsForDriverAsync(
+            Guid driverId, int page = 1, int pageSize = 20)
         {
+            var driver = await _driverRepository.GetByIdAsync(driverId)
+                ?? throw new KeyNotFoundException($"Driver {driverId} not found.");
+            var eligibility = await GetClaimEligibilityAsync(driver);
             var trips = await _tripRepository.GetOpenTripsAsync(page, pageSize);
             var total = await _tripRepository.CountOpenTripsAsync();
             return new PaginatedResult<TripDto>
             {
-                Items = trips.Select(t => t.ToDto()).ToList(),
+                Items = trips
+                    .Select(t => t.ToDto() with
+                    {
+                        CanClaim = eligibility.CanClaim,
+                        ClaimBlockedReason = eligibility.Reason
+                    })
+                    .ToList(),
                 TotalCount = total,
                 Page = page,
                 PageSize = pageSize
@@ -191,7 +201,11 @@ namespace DriveOps.Application.Services
             return trip.ToDto();
         }
 
-        public async Task<TripDto> AssignDriverAsync(Guid tripId, Guid driverId, Guid vehicleId)
+        public Task<TripDto> AssignDriverAsync(Guid tripId, Guid driverId, Guid vehicleId)
+            => AssignDriverCoreAsync(tripId, driverId, vehicleId, bindVehicleToDriver: false);
+
+        private async Task<TripDto> AssignDriverCoreAsync(
+            Guid tripId, Guid driverId, Guid vehicleId, bool bindVehicleToDriver)
         {
             var trip = await _tripRepository.GetByIdAsync(tripId)
                 ?? throw new KeyNotFoundException($"Trip {tripId} not found.");
@@ -240,6 +254,8 @@ namespace DriveOps.Application.Services
                 driver.UpdatedAt = DateTime.UtcNow;
 
                 vehicle.Status = ModelEnums.VehicleStatus.InUse;
+                if (bindVehicleToDriver && vehicle.AssignedDriverId == null)
+                    vehicle.AssignedDriverId = driverId;
                 vehicle.UpdatedAt = DateTime.UtcNow;
 
                 await _unitOfWork.SaveChangesAsync();
@@ -263,17 +279,69 @@ namespace DriveOps.Application.Services
 
         public async Task<TripDto> ClaimTripAsync(Guid tripId, Guid driverId)
         {
+            var trip = await _tripRepository.GetByIdAsync(tripId)
+                ?? throw new KeyNotFoundException($"Trip {tripId} not found.");
+
+            if (trip.TripStatus != ModelEnums.TripStatus.Requested)
+                throw new InvalidOperationException(
+                    "This trip is no longer available. Refresh the list and try another trip.");
+
             var driver = await _driverRepository.GetByIdAsync(driverId)
                 ?? throw new KeyNotFoundException($"Driver {driverId} not found.");
 
-            // A driver can only claim with the vehicle the dispatcher assigned to them.
-            // AssignDriverAsync re-checks the trip status and all availability rules.
-            var vehicle = await _vehicleRepository.GetAssignedAvailableVehicleAsync(driverId)
-                ?? throw new TripAssignmentException(
-                    $"Driver {driver.FirstName} {driver.LastName} has no available vehicle to claim a trip with.");
+            var eligibility = await GetClaimEligibilityAsync(driver);
+            if (!eligibility.CanClaim || eligibility.Vehicle == null)
+                throw new TripAssignmentException(
+                    eligibility.Reason ?? "You cannot claim this trip right now.");
 
-            return await AssignDriverAsync(tripId, driverId, vehicle.Id);
+            // Drivers without any assigned vehicle may take an unassigned spare;
+            // the claim binds that spare to the driver inside the assignment transaction.
+            return await AssignDriverCoreAsync(
+                tripId, driverId, eligibility.Vehicle.Id, eligibility.BindVehicle);
         }
+
+        private async Task<ClaimEligibility> GetClaimEligibilityAsync(Driver driver)
+        {
+            if (driver.Status != ModelEnums.DriverStatus.Active)
+                return new(false, "Your driver account is not active.", null, false);
+
+            if (driver.IsOnline != true)
+                return new(false, "Go online to claim trips.", null, false);
+
+            if (await _tripRepository.HasActiveTripForDriverAsync(driver.Id))
+                return new(false,
+                    "You already have an active trip. Complete it before claiming another.", null, false);
+
+            var assignedAvailable = await _vehicleRepository.GetAssignedAvailableVehicleAsync(driver.Id);
+            if (assignedAvailable != null)
+                return new(true, null, assignedAvailable, false);
+
+            var assignedVehicles = (await _vehicleRepository.GetByDriverIdAsync(driver.Id)).ToList();
+            if (assignedVehicles.Count > 0)
+            {
+                var vehicle = assignedVehicles.OrderBy(v => v.LicensePlate).First();
+                return new(false,
+                    $"Your assigned vehicle {vehicle.LicensePlate} is currently {DescribeVehicleStatus(vehicle.Status)}.",
+                    null, false);
+            }
+
+            var spare = await _vehicleRepository.GetUnassignedAvailableVehicleAsync();
+            if (spare != null)
+                return new(true, null, spare, true);
+
+            return new(false, "No vehicle is assigned to you. Ask a dispatcher to assign one.", null, false);
+        }
+
+        private static string DescribeVehicleStatus(ModelEnums.VehicleStatus? status) => status switch
+        {
+            ModelEnums.VehicleStatus.InUse => "in use",
+            ModelEnums.VehicleStatus.Maintenance => "in maintenance",
+            ModelEnums.VehicleStatus.Retired => "retired",
+            _ => "unavailable"
+        };
+
+        private sealed record ClaimEligibility(
+            bool CanClaim, string? Reason, Vehicle? Vehicle, bool BindVehicle);
 
         public async Task<TripDto> StartTripAsync(Guid tripId)
         {
@@ -303,7 +371,8 @@ namespace DriveOps.Application.Services
             return result!.ToDto();
         }
 
-        public async Task<TripDto> CompleteTripAsync(Guid tripId, decimal actualDistance)
+        public async Task<TripDto> CompleteTripAsync(
+            Guid tripId, decimal actualDistance, ModelEnums.DistanceSource distanceSource)
         {
             var trip = await _tripRepository.GetByIdAsync(tripId)
                 ?? throw new KeyNotFoundException($"Trip {tripId} not found.");
@@ -338,6 +407,37 @@ namespace DriveOps.Application.Services
                         "Traveled distance is implausible for the planned route.")
                 });
 
+            if (!Enum.IsDefined(typeof(ModelEnums.DistanceSource), distanceSource))
+                throw new ValidationException(new[]
+                {
+                    new ValidationFailure(nameof(distanceSource), "Unknown distance source.")
+                });
+
+            // Compare a GPS-reported distance against the route recorded in the
+            // database while the trip was in progress. Estimated distances are
+            // only acceptable when no usable route points were recorded.
+            var routePoints = (await _tripRouteRepository.GetAllByTripIdAsync(tripId)).ToList();
+            var recordedRouteDistanceKm = GeoHelper.RouteDistanceKm(routePoints);
+            var hasUsableRoute = routePoints.Count >= 2 && recordedRouteDistanceKm > 0m;
+
+            if (hasUsableRoute)
+            {
+                if (distanceSource == ModelEnums.DistanceSource.Estimated)
+                    throw new ValidationException(new[]
+                    {
+                        new ValidationFailure(nameof(distanceSource),
+                            "A GPS distance is required because a route was recorded for this trip.")
+                    });
+
+                var toleranceKm = Math.Max(0.5m, recordedRouteDistanceKm * 0.25m);
+                if (Math.Abs(actualDistance - recordedRouteDistanceKm) > toleranceKm)
+                    throw new ValidationException(new[]
+                    {
+                        new ValidationFailure(nameof(actualDistance),
+                            $"Traveled distance {actualDistance:0.##} km does not match the recorded route ({recordedRouteDistanceKm:0.##} km).")
+                    });
+            }
+
             var vehicleForMileage = trip.VehicleId.HasValue
                 ? await _vehicleRepository.GetByIdAsync(trip.VehicleId.Value)
                 : null;
@@ -354,6 +454,7 @@ namespace DriveOps.Application.Services
                 trip.TripStatus = ModelEnums.TripStatus.Completed;
                 trip.DropoffTime = DateTime.UtcNow;
                 trip.ActualDistance = actualDistance;
+                trip.ActualDistanceSource = distanceSource;
                 trip.ActualDuration = trip.PickupTime.HasValue
                     ? (int)(DateTime.UtcNow - trip.PickupTime.Value).TotalMinutes
                     : null;
@@ -383,6 +484,13 @@ namespace DriveOps.Application.Services
                         driver.TotalRevenue = (driver.TotalRevenue ?? 0) + (trip.ActualFare ?? 0);
                         driver.UpdatedAt = DateTime.UtcNow;
                     }
+                }
+
+                var customerForStats = await _customerRepository.GetByIdAsync(trip.CustomerId);
+                if (customerForStats != null)
+                {
+                    customerForStats.TotalTrips = (customerForStats.TotalTrips ?? 0) + 1;
+                    customerForStats.UpdatedAt = DateTime.UtcNow;
                 }
 
                 if (vehicleForMileage != null)

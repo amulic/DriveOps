@@ -1,21 +1,29 @@
 enum TripStatus {
   requested,
   assigned,
-  driverEnRoute,
   inProgress,
   completed,
   cancelled,
-  noDriverAvailable,
   declined;
 
-  static TripStatus fromInt(int value) {
-    if (value >= 1 && value <= values.length) {
-      return values[value - 1];
-    }
-    return requested;
-  }
+  static TripStatus fromInt(int value) => switch (value) {
+    1 => requested,
+    2 => assigned,
+    4 => inProgress,
+    5 => completed,
+    6 => cancelled,
+    8 => declined,
+    _ => requested,
+  };
 
-  int toInt() => index + 1;
+  int toInt() => switch (this) {
+    requested => 1,
+    assigned => 2,
+    inProgress => 4,
+    completed => 5,
+    cancelled => 6,
+    declined => 8,
+  };
 }
 
 enum TripType {

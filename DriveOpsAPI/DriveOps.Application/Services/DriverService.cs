@@ -249,12 +249,11 @@ namespace DriveOps.Application.Services
             driver.CurrentLongitude = dto.Longitude;
             driver.LastLocationUpdate = DateTime.UtcNow;
 
-            // Include assigned/en-route trips so the customer sees the driver
+            // Include the assigned trip so the customer sees the driver
             // approaching, not just the in-progress leg.
             var activeTrip = driver.Trips
                 ?.FirstOrDefault(t => t.TripStatus == TripStatus.InProgress
-                    || t.TripStatus == TripStatus.Assigned
-                    || t.TripStatus == TripStatus.DriverEnRoute);
+                    || t.TripStatus == TripStatus.Assigned);
 
             // Record the actually driven path while the ride is in progress.
             // Only the in-progress leg is recorded (the approach to pickup is not

@@ -34,7 +34,6 @@ namespace DriveOps.Infrastructure.Repositories
                 .Include(t => t.Vehicle)
                 .Where(t => t.DriverId == driverId
                     && (t.TripStatus == TripStatus.Assigned
-                        || t.TripStatus == TripStatus.DriverEnRoute
                         || t.TripStatus == TripStatus.InProgress))
                 .OrderByDescending(t => t.RequestedAt)
                 .Skip((page - 1) * pageSize)
@@ -46,7 +45,6 @@ namespace DriveOps.Infrastructure.Repositories
         {
             return await _dbSet.CountAsync(t => t.DriverId == driverId
                 && (t.TripStatus == TripStatus.Assigned
-                    || t.TripStatus == TripStatus.DriverEnRoute
                     || t.TripStatus == TripStatus.InProgress));
         }
 
@@ -59,7 +57,6 @@ namespace DriveOps.Infrastructure.Repositories
                 .Where(t => t.CustomerId == customerId
                     && (t.TripStatus == TripStatus.Requested
                         || t.TripStatus == TripStatus.Assigned
-                        || t.TripStatus == TripStatus.DriverEnRoute
                         || t.TripStatus == TripStatus.InProgress)
                     && (t.ScheduledAt == null || t.ScheduledAt <= now))
                 .OrderByDescending(t => t.RequestedAt)
@@ -147,7 +144,6 @@ namespace DriveOps.Infrastructure.Repositories
         {
             var query = _dbSet.Where(t => t.DriverId == driverId
                 && (t.TripStatus == TripStatus.Assigned
-                    || t.TripStatus == TripStatus.DriverEnRoute
                     || t.TripStatus == TripStatus.InProgress));
             if (excludeTripId.HasValue)
                 query = query.Where(t => t.Id != excludeTripId.Value);
@@ -158,7 +154,6 @@ namespace DriveOps.Infrastructure.Repositories
         {
             var query = _dbSet.Where(t => t.VehicleId == vehicleId
                 && (t.TripStatus == TripStatus.Assigned
-                    || t.TripStatus == TripStatus.DriverEnRoute
                     || t.TripStatus == TripStatus.InProgress));
             if (excludeTripId.HasValue)
                 query = query.Where(t => t.Id != excludeTripId.Value);

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driveops_mobile/config/api_config.dart';
 import 'package:driveops_mobile/shared/providers/auth_provider.dart';
 import 'package:driveops_mobile/services/auth_service.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 
 final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
@@ -103,42 +104,60 @@ class ApiService {
 
   ApiService(this._dio);
 
+  /// Converts every transport/HTTP failure into a user-facing [ApiException]
+  /// so repositories and screens never see raw Dio details.
+  Future<Response<T>> _request<T>(Future<Response<T>> Function() call) async {
+    try {
+      return await call();
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
   Future<Response<T>> get<T>(
     String path, {
     Map<String, dynamic>? queryParameters,
-  }) async {
-    return _dio.get<T>(path, queryParameters: queryParameters);
+  }) {
+    return _request(() => _dio.get<T>(path, queryParameters: queryParameters));
   }
 
   Future<Response<T>> post<T>(
     String path, {
     dynamic data,
     Map<String, dynamic>? queryParameters,
-  }) async {
-    return _dio.post<T>(path, data: data, queryParameters: queryParameters);
+  }) {
+    return _request(
+      () => _dio.post<T>(path, data: data, queryParameters: queryParameters),
+    );
   }
 
   Future<Response<T>> put<T>(
     String path, {
     dynamic data,
     Map<String, dynamic>? queryParameters,
-  }) async {
-    return _dio.put<T>(path, data: data, queryParameters: queryParameters);
+  }) {
+    return _request(
+      () => _dio.put<T>(path, data: data, queryParameters: queryParameters),
+    );
   }
 
   Future<Response<T>> patch<T>(
     String path, {
     dynamic data,
     Map<String, dynamic>? queryParameters,
-  }) async {
-    return _dio.patch<T>(path, data: data, queryParameters: queryParameters);
+  }) {
+    return _request(
+      () => _dio.patch<T>(path, data: data, queryParameters: queryParameters),
+    );
   }
 
   Future<Response<T>> delete<T>(
     String path, {
     Map<String, dynamic>? queryParameters,
-  }) async {
-    return _dio.delete<T>(path, queryParameters: queryParameters);
+  }) {
+    return _request(
+      () => _dio.delete<T>(path, queryParameters: queryParameters),
+    );
   }
 }
 

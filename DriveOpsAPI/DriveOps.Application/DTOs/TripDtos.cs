@@ -25,6 +25,7 @@ namespace DriveOps.Application.DTOs
         public DateTime? DropoffTime { get; init; }
         public decimal? EstimatedDistance { get; init; }
         public decimal? ActualDistance { get; init; }
+        public DistanceSource? ActualDistanceSource { get; init; }
         public int? EstimatedDuration { get; init; }
         public int? ActualDuration { get; init; }
         public decimal? EstimatedFare { get; init; }
@@ -35,6 +36,8 @@ namespace DriveOps.Application.DTOs
         public int? DriverRating { get; init; }
         public string? CancellationReason { get; init; }
         public DateTime? CreatedAt { get; init; }
+        public bool? CanClaim { get; init; }
+        public string? ClaimBlockedReason { get; init; }
     }
 
     public class CreateTripDto

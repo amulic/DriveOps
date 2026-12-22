@@ -287,6 +287,7 @@ namespace DriveOps.API.Mappings
             DropoffTime = dto.DropoffTime,
             EstimatedDistance = dto.EstimatedDistance,
             ActualDistance = dto.ActualDistance,
+            ActualDistanceSource = dto.ActualDistanceSource,
             EstimatedDuration = dto.EstimatedDuration,
             ActualDuration = dto.ActualDuration,
             EstimatedFare = dto.EstimatedFare,
@@ -296,7 +297,9 @@ namespace DriveOps.API.Mappings
             CustomerRating = dto.CustomerRating,
             DriverRating = dto.DriverRating,
             CancellationReason = dto.CancellationReason,
-            CreatedAt = dto.CreatedAt
+            CreatedAt = dto.CreatedAt,
+            CanClaim = dto.CanClaim,
+            ClaimBlockedReason = dto.ClaimBlockedReason
         };
 
         public static TripEstimateResponse ToResponse(this TripEstimateDto dto) => new()

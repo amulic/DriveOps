@@ -16,32 +16,21 @@ final cacheServiceProvider = Provider<CacheService>((ref) {
 
 final driverRepositoryProvider = Provider<DriverRepository>((ref) {
   final cache = ref.watch(cacheServiceProvider);
-  return ApiDriverRepository(
-    ref.watch(driverApiServiceProvider),
-    cache,
-  );
+  return ApiDriverRepository(ref.watch(driverApiServiceProvider), cache);
 });
 
 final tripRepositoryProvider = Provider<TripRepository>((ref) {
   final cache = ref.watch(cacheServiceProvider);
-  return ApiTripRepository(
-    ref.watch(tripApiServiceProvider),
-    cache,
-  );
+  return ApiTripRepository(ref.watch(tripApiServiceProvider), cache);
 });
 
 final vehicleRepositoryProvider = Provider<VehicleRepository>((ref) {
   final cache = ref.watch(cacheServiceProvider);
-  return ApiVehicleRepository(
-    ref.watch(vehicleApiServiceProvider),
-    cache,
-  );
+  return ApiVehicleRepository(ref.watch(vehicleApiServiceProvider), cache);
 });
 
 final defectRepositoryProvider = Provider<DefectRepository>((ref) {
-  return ApiDefectRepository(
-    ref.watch(defectApiServiceProvider),
-  );
+  return ApiDefectRepository(ref.watch(defectApiServiceProvider));
 });
 
 final allDriversProvider = FutureProvider<List<Driver>>((ref) async {
@@ -64,7 +53,9 @@ final allVehiclesProvider = FutureProvider<List<Vehicle>>((ref) async {
   return repo.getAllVehicles();
 });
 
-final vehiclesNeedingServiceProvider = FutureProvider<List<Vehicle>>((ref) async {
+final vehiclesNeedingServiceProvider = FutureProvider<List<Vehicle>>((
+  ref,
+) async {
   final repo = ref.watch(vehicleRepositoryProvider);
   return repo.getVehiclesNeedingService();
 });
@@ -72,7 +63,8 @@ final vehiclesNeedingServiceProvider = FutureProvider<List<Vehicle>>((ref) async
 final totalRevenueProvider = FutureProvider<double>((ref) async {
   final driversAsync = ref.watch(allDriversProvider);
   return driversAsync.when(
-    data: (drivers) => drivers.fold<double>(0.0, (sum, d) => sum + d.totalRevenue),
+    data: (drivers) =>
+        drivers.fold<double>(0.0, (sum, d) => sum + d.totalRevenue),
     loading: () => 0.0,
     error: (_, __) => 0.0,
   );
@@ -99,12 +91,15 @@ final tripStatisticsProvider = FutureProvider<Map<String, int>>((ref) async {
   final tripsAsync = ref.watch(allTripsProvider);
   return tripsAsync.when(
     data: (trips) {
-      final completed = trips.where((t) => t.tripStatus == TripStatus.completed).length;
-      final cancelled = trips.where((t) => t.tripStatus == TripStatus.cancelled).length;
-      final noDriver = trips.where((t) => t.tripStatus == TripStatus.noDriverAvailable).length;
-      return {'completed': completed, 'cancelled': cancelled, 'noDriverAvailable': noDriver};
+      final completed = trips
+          .where((t) => t.tripStatus == TripStatus.completed)
+          .length;
+      final cancelled = trips
+          .where((t) => t.tripStatus == TripStatus.cancelled)
+          .length;
+      return {'completed': completed, 'cancelled': cancelled};
     },
-    loading: () => {'completed': 0, 'cancelled': 0, 'noDriverAvailable': 0},
-    error: (_, __) => {'completed': 0, 'cancelled': 0, 'noDriverAvailable': 0},
+    loading: () => {'completed': 0, 'cancelled': 0},
+    error: (_, __) => {'completed': 0, 'cancelled': 0},
   );
 });

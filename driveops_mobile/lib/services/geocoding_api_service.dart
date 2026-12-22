@@ -1,7 +1,7 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driveops_mobile/config/api_config.dart';
 import 'package:driveops_mobile/services/api_service.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 
 final geocodingApiServiceProvider = Provider<GeocodingApiService>((ref) {
   final apiService = ref.watch(apiServiceProvider);
@@ -53,8 +53,8 @@ class GeocodingApiService {
         queryParameters: {'lat': lat, 'lng': lng},
       );
       return (response.data as Map<String, dynamic>)['displayName'] as String?;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 404) return null;
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
       rethrow;
     }
   }

@@ -114,7 +114,8 @@ namespace DriveOps.API.Controllers
 
             page = Math.Max(1, page);
             pageSize = Math.Clamp(pageSize, 1, 100);
-            var trips = await _tripService.GetOpenTripsAsync(page, pageSize);
+            var trips = await _tripService.GetOpenTripsForDriverAsync(
+                driver.Id, page, pageSize);
             return Ok(trips.MapPage(t => t.ToResponse()));
         }
 
@@ -245,7 +246,8 @@ namespace DriveOps.API.Controllers
             if (forbidden != null)
                 return forbidden;
 
-            var trip = await _tripService.CompleteTripAsync(id, request.ActualDistance);
+            var trip = await _tripService.CompleteTripAsync(
+                id, request.ActualDistance, request.DistanceSource);
             return Ok(trip.ToResponse());
         }
 

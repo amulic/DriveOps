@@ -1,21 +1,29 @@
 enum TripStatus {
   requested,
   assigned,
-  driverEnRoute,
   inProgress,
   completed,
   cancelled,
-  noDriverAvailable,
   declined;
 
-  static TripStatus fromInt(int value) {
-    if (value >= 1 && value <= values.length) {
-      return values[value - 1];
-    }
-    return requested;
-  }
+  static TripStatus fromInt(int value) => switch (value) {
+    1 => requested,
+    2 => assigned,
+    4 => inProgress,
+    5 => completed,
+    6 => cancelled,
+    8 => declined,
+    _ => requested,
+  };
 
-  int toInt() => index + 1;
+  int toInt() => switch (this) {
+    requested => 1,
+    assigned => 2,
+    inProgress => 4,
+    completed => 5,
+    cancelled => 6,
+    declined => 8,
+  };
 }
 
 enum TripType {
@@ -99,6 +107,8 @@ class Trip {
   final String? cancellationReason;
   final String? specialInstructions;
   final DateTime? createdAt;
+  final bool canClaim;
+  final String? claimBlockedReason;
 
   const Trip({
     required this.id,
@@ -134,6 +144,8 @@ class Trip {
     this.cancellationReason,
     this.specialInstructions,
     this.createdAt,
+    this.canClaim = true,
+    this.claimBlockedReason,
   });
 
   factory Trip.fromJson(Map<String, dynamic> json) {
@@ -185,6 +197,8 @@ class Trip {
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'] as String)
           : null,
+      canClaim: json['canClaim'] as bool? ?? true,
+      claimBlockedReason: json['claimBlockedReason'] as String?,
     );
   }
 
@@ -223,6 +237,8 @@ class Trip {
       'cancellationReason': cancellationReason,
       'specialInstructions': specialInstructions,
       'createdAt': createdAt?.toIso8601String(),
+      'canClaim': canClaim,
+      'claimBlockedReason': claimBlockedReason,
     };
   }
 
@@ -260,6 +276,8 @@ class Trip {
     String? cancellationReason,
     String? specialInstructions,
     DateTime? createdAt,
+    bool? canClaim,
+    String? claimBlockedReason,
   }) {
     return Trip(
       id: id ?? this.id,
@@ -295,6 +313,8 @@ class Trip {
       cancellationReason: cancellationReason ?? this.cancellationReason,
       specialInstructions: specialInstructions ?? this.specialInstructions,
       createdAt: createdAt ?? this.createdAt,
+      canClaim: canClaim ?? this.canClaim,
+      claimBlockedReason: claimBlockedReason ?? this.claimBlockedReason,
     );
   }
 }

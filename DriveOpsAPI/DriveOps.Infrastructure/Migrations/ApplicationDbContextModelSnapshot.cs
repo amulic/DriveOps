@@ -285,6 +285,9 @@ namespace DriveOps.Infrastructure.Migrations
                     b.Property<decimal?>("ActualDistance")
                         .HasColumnType("decimal(8, 2)");
 
+                    b.Property<int?>("ActualDistanceSource")
+                        .HasColumnType("int");
+
                     b.Property<int?>("ActualDuration")
                         .HasColumnType("int");
 

@@ -14,7 +14,10 @@ const _line = PdfColor.fromInt(0xFFE5E7EB);
 const _surface = PdfColor.fromInt(0xFFF3F4F6);
 
 class ReportPdfService {
-  static Future<Uint8List> buildTripsReportPdf(TripReportData data, String currency) async {
+  static Future<Uint8List> buildTripsReportPdf(
+    TripReportData data,
+    String currency,
+  ) async {
     final document = pw.Document(title: 'DriveOps Trips & Revenue Report');
 
     document.addPage(
@@ -33,8 +36,20 @@ class ReportPdfService {
               _summaryCell('Completed', data.completed.toString()),
               pw.SizedBox(width: 8),
               _summaryCell('Cancelled', data.cancelled.toString()),
+            ],
+          ),
+          pw.SizedBox(height: 8),
+          pw.Row(
+            children: [
+              _summaryCell(
+                'Revenue (Paid)',
+                _formatMoney(data.revenue, currency),
+              ),
               pw.SizedBox(width: 8),
-              _summaryCell('Revenue', _formatMoney(data.revenue, currency)),
+              _summaryCell(
+                'Calculated Fares',
+                _formatMoney(data.calculatedTotal, currency),
+              ),
             ],
           ),
           pw.SizedBox(height: 24),
@@ -51,7 +66,13 @@ class ReportPdfService {
             _emptyNotice('No trips found in the selected period.')
           else
             _table(
-              headers: const ['Date', 'Trips', 'Completed', 'Revenue'],
+              headers: const [
+                'Date',
+                'Trips',
+                'Completed',
+                'Revenue',
+                'Calculated',
+              ],
               rows: data.daily
                   .map(
                     (day) => [
@@ -59,10 +80,11 @@ class ReportPdfService {
                       day.trips.toString(),
                       day.completed.toString(),
                       _formatMoney(day.revenue, currency),
+                      _formatMoney(day.calculatedTotal, currency),
                     ],
                   )
                   .toList(),
-              rightAlignedColumns: const {1, 2, 3},
+              rightAlignedColumns: const {1, 2, 3, 4},
             ),
         ],
       ),
@@ -118,6 +140,63 @@ class ReportPdfService {
                   .toList(),
               rightAlignedColumns: const {0, 2, 3, 4},
             ),
+        ],
+      ),
+    );
+
+    return document.save();
+  }
+
+  static Future<Uint8List> buildVehicleUtilizationPdf(
+    List<VehicleUsageStats> stats,
+    DateTimeRange? range,
+    String currency,
+  ) async {
+    final document = pw.Document(
+      title: 'DriveOps Fleet Utilization by Vehicle',
+    );
+
+    document.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(36, 36, 36, 32),
+        header: (_) =>
+            _pageHeader('Fleet Utilization by Vehicle', _formatPeriod(range)),
+        footer: _pageFooter,
+        build: (_) => [
+          pw.SizedBox(height: 8),
+          if (stats.isEmpty)
+            _emptyNotice('No vehicles found.')
+          else ...[
+            _table(
+              headers: const [
+                'Vehicle',
+                'Trips',
+                'Distance',
+                'Driving Time',
+                'Utilization',
+                'Revenue',
+              ],
+              rows: stats
+                  .map(
+                    (stat) => [
+                      stat.label,
+                      stat.trips.toString(),
+                      _formatDistance(stat.distanceKm),
+                      _formatDurationMinutes(stat.drivingMinutes),
+                      '${stat.utilizationPercent.toStringAsFixed(1)}%',
+                      _formatMoney(stat.revenue, currency),
+                    ],
+                  )
+                  .toList(),
+              rightAlignedColumns: const {1, 2, 3, 4, 5},
+            ),
+            pw.SizedBox(height: 12),
+            pw.Text(
+              'Utilization is driving time over elapsed time in the selected period. Revenue counts completed trips with successful, non-refunded payments.',
+              style: const pw.TextStyle(fontSize: 8, color: _muted),
+            ),
+          ],
         ],
       ),
     );
@@ -308,6 +387,15 @@ class ReportPdfService {
 
   static String _formatMoney(double value, String currency) =>
       formatMoney(value, currency);
+
+  static String _formatDistance(double km) => '${km.toStringAsFixed(1)} km';
+
+  static String _formatDurationMinutes(int minutes) {
+    final hours = minutes ~/ 60;
+    final remainingMinutes = minutes % 60;
+    if (hours == 0) return '${remainingMinutes}m';
+    return '${hours}h ${remainingMinutes}m';
+  }
 
   static String _statusLabel(DriverStatus status) {
     final name = status.name;

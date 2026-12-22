@@ -40,7 +40,7 @@ svježine GPS lokacije.
 Prije bodovanja kandidati moraju zadovoljiti sve uslove:
 
 1. **Stanje vožnje** — preporuke se vraćaju samo za vožnje u statusu `Requested`
-   ili `NoDriverAvailable`; u suprotnom servis baca `InvalidOperationException`
+   ili drugom; u suprotnom servis baca `InvalidOperationException`
    (kontroler → 400).
 2. **Dostupnost** — `IDriverRepository.GetNearbyDriversAsync` vraća samo vozače sa
    `IsOnline == true` i `Status == Active`, koji imaju GPS koordinate. Vozači na
@@ -208,7 +208,7 @@ poziva se iz `TripController.GetRecommendedDrivers` na ruti
 GetRecommendedDriversAsync(tripId, count):
     trip = tripRepo.GetByIdAsync(tripId) or throw NotFound
 
-    if trip.TripStatus not in {Requested, NoDriverAvailable}:
+    if trip.TripStatus != Requested:
         throw InvalidOperation("Trip is not in an assignable state.")
 
     candidates = driverRepo.GetNearbyDriversAsync(

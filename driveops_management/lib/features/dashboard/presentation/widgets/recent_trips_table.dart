@@ -41,11 +41,18 @@ class RecentTripsTable extends ConsumerWidget {
               data: (trips) => _buildTable(trips.take(10).toList(), currency),
               loading: () => const SizedBox(
                 height: 200,
-                child: Center(child: CircularProgressIndicator(color: Color(0xFF3B82F6))),
+                child: Center(
+                  child: CircularProgressIndicator(color: Color(0xFF3B82F6)),
+                ),
               ),
               error: (_, __) => const SizedBox(
                 height: 200,
-                child: Center(child: Text('Failed to load trips', style: TextStyle(color: Colors.white54))),
+                child: Center(
+                  child: Text(
+                    'Failed to load trips',
+                    style: TextStyle(color: Colors.white54),
+                  ),
+                ),
               ),
             ),
           ],
@@ -91,8 +98,8 @@ class RecentTripsTable extends ConsumerWidget {
                   trip.actualFare != null
                       ? formatMoney(trip.actualFare, currency)
                       : trip.estimatedFare != null
-                          ? '${formatMoney(trip.estimatedFare, currency)}*'
-                          : '-',
+                      ? '${formatMoney(trip.estimatedFare, currency)}*'
+                      : '-',
                   style: const TextStyle(color: Colors.white),
                 ),
               ),
@@ -120,9 +127,6 @@ class RecentTripsTable extends ConsumerWidget {
       case TripStatus.assigned:
         color = const Color(0xFF06B6D4);
         label = 'Assigned';
-      case TripStatus.driverEnRoute:
-        color = const Color(0xFF8B5CF6);
-        label = 'En Route';
       case TripStatus.inProgress:
         color = const Color(0xFF3B82F6);
         label = 'In Progress';
@@ -132,9 +136,6 @@ class RecentTripsTable extends ConsumerWidget {
       case TripStatus.cancelled:
         color = const Color(0xFFEF4444);
         label = 'Cancelled';
-      case TripStatus.noDriverAvailable:
-        color = const Color(0xFFF59E0B);
-        label = 'No Driver';
       case TripStatus.declined:
         color = const Color(0xFFF59E0B);
         label = 'Declined';

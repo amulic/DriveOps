@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:driveops_mobile/features/driver/providers/map_providers.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/shared/location/current_position_provider.dart';
 import 'package:driveops_mobile/shared/location/location_service.dart';
 import 'package:driveops_mobile/shared/models/trip.dart';
@@ -74,61 +75,74 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen> {
         title: const Text('Map'),
       ),
       body: switch (positionAsync) {
-        AsyncValue(hasError: true, :final error) =>
-          _LocationError(error: error),
+        AsyncValue(hasError: true, :final error) => _LocationError(
+          error: error,
+        ),
         AsyncValue(value: null) => const Center(
-            child: CircularProgressIndicator(color: Color(0xFF3B82F6))),
+          child: CircularProgressIndicator(color: Color(0xFF3B82F6)),
+        ),
         _ => Stack(
-            children: [
-              DriveOpsMap(
-                mapController: _mapController,
-                initialCenter: position!.latLng,
-                layers: [
-                  if (trip != null)
-                    routePolylineLayer(
-                      route.points,
-                      fallbackStart: position.latLng,
-                      fallbackEnd: _legDestinationOf(trip),
-                    ),
-                  CircleLayer(circles: [
+          children: [
+            DriveOpsMap(
+              mapController: _mapController,
+              initialCenter: position!.latLng,
+              layers: [
+                if (trip != null)
+                  routePolylineLayer(
+                    route.points,
+                    fallbackStart: position.latLng,
+                    fallbackEnd: _legDestinationOf(trip),
+                  ),
+                CircleLayer(
+                  circles: [
                     currentLocationAccuracyCircle(
-                        position.latLng, position.accuracyMeters),
-                  ]),
-                  MarkerLayer(markers: [
+                      position.latLng,
+                      position.accuracyMeters,
+                    ),
+                  ],
+                ),
+                MarkerLayer(
+                  markers: [
                     currentLocationMarker(position.latLng),
                     if (trip != null)
                       pickupMarker(
-                          LatLng(trip.pickupLatitude, trip.pickupLongitude)),
+                        LatLng(trip.pickupLatitude, trip.pickupLongitude),
+                      ),
                     if (trip != null)
                       dropoffMarker(
-                          LatLng(trip.dropoffLatitude, trip.dropoffLongitude)),
-                  ]),
-                ],
-              ),
-              Positioned(
-                right: 16,
-                bottom: trip != null ? 208 : 32,
-                child: FloatingActionButton.small(
-                  heroTag: 'recenter',
-                  backgroundColor: const Color(0xFF252538),
-                  onPressed: () => _recenter(position.latLng),
-                  child: const Icon(Icons.my_location,
-                      color: Color(0xFF3B82F6), size: 20),
+                        LatLng(trip.dropoffLatitude, trip.dropoffLongitude),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            Positioned(
+              right: 16,
+              bottom: trip != null ? 208 : 32,
+              child: FloatingActionButton.small(
+                heroTag: 'recenter',
+                backgroundColor: const Color(0xFF252538),
+                onPressed: () => _recenter(position.latLng),
+                child: const Icon(
+                  Icons.my_location,
+                  color: Color(0xFF3B82F6),
+                  size: 20,
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _TripPanel(
-                  trip: trip,
-                  route: route,
-                  actionInFlight: _actionInFlight,
-                  onAction: _runAction,
-                ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _TripPanel(
+                trip: trip,
+                route: route,
+                actionInFlight: _actionInFlight,
+                onAction: _runAction,
               ),
-            ],
-          ),
+            ),
+          ],
+        ),
       },
     );
   }
@@ -139,21 +153,30 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen> {
         : LatLng(trip.pickupLatitude, trip.pickupLongitude);
   }
 
-  Future<void> _runAction(Future<void> Function(TripActions) action,
-      {String? successMessage}) async {
+  Future<void> _runAction(
+    Future<void> Function(TripActions) action, {
+    String? successMessage,
+  }) async {
     if (_actionInFlight) return;
     setState(() => _actionInFlight = true);
     try {
       await action(ref.read(tripActionsProvider));
       if (mounted && successMessage != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(successMessage)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(successMessage)));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Action failed: $e')),
+          SnackBar(
+            content: Text(
+              userFacingErrorMessage(
+                e,
+                fallback: 'Action failed. Please try again.',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -166,8 +189,11 @@ class _TripPanel extends StatelessWidget {
   final Trip? trip;
   final ActiveTripRouteState route;
   final bool actionInFlight;
-  final Future<void> Function(Future<void> Function(TripActions),
-      {String? successMessage}) onAction;
+  final Future<void> Function(
+    Future<void> Function(TripActions), {
+    String? successMessage,
+  })
+  onAction;
 
   const _TripPanel({
     required this.trip,
@@ -188,7 +214,11 @@ class _TripPanel extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
         boxShadow: const [
-          BoxShadow(color: Colors.black54, blurRadius: 12, offset: Offset(0, 4)),
+          BoxShadow(
+            color: Colors.black54,
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
         ],
       ),
       child: trip == null ? _buildIdle() : _buildTrip(context, trip),
@@ -205,14 +235,19 @@ class _TripPanel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('No active trip',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600)),
+              Text(
+                'No active trip',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               SizedBox(height: 2),
-              Text('Your route will appear here once a trip is assigned.',
-                  style: TextStyle(color: Colors.white54, fontSize: 12)),
+              Text(
+                'Your route will appear here once a trip is assigned.',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
             ],
           ),
         ),
@@ -224,8 +259,7 @@ class _TripPanel extends StatelessWidget {
     final toPickup = trip.tripStatus != TripStatus.inProgress;
     final title = toPickup ? 'Driving to pickup' : 'Trip in progress';
     final address = toPickup ? trip.pickupAddress : trip.dropoffAddress;
-    final accent =
-        toPickup ? const Color(0xFF8B5CF6) : const Color(0xFF06B6D4);
+    final accent = toPickup ? const Color(0xFF8B5CF6) : const Color(0xFF06B6D4);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -240,11 +274,14 @@ class _TripPanel extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: accent.withValues(alpha: 0.4)),
               ),
-              child: Text(title,
-                  style: TextStyle(
-                      color: accent,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700)),
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: accent,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
             const Spacer(),
             if (route.distanceKm != null)
@@ -256,11 +293,13 @@ class _TripPanel extends StatelessWidget {
         const SizedBox(height: 10),
         Row(
           children: [
-            Icon(toPickup ? Icons.trip_origin : Icons.location_on,
-                color: toPickup
-                    ? const Color(0xFF22C55E)
-                    : const Color(0xFFEF4444),
-                size: 18),
+            Icon(
+              toPickup ? Icons.trip_origin : Icons.location_on,
+              color: toPickup
+                  ? const Color(0xFF22C55E)
+                  : const Color(0xFFEF4444),
+              size: 18,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -276,12 +315,12 @@ class _TripPanel extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.person_outline,
-                  color: Colors.white54, size: 16),
+              const Icon(Icons.person_outline, color: Colors.white54, size: 16),
               const SizedBox(width: 8),
-              Text(trip.customerName!,
-                  style:
-                      const TextStyle(color: Colors.white70, fontSize: 13)),
+              Text(
+                trip.customerName!,
+                style: const TextStyle(color: Colors.white70, fontSize: 13),
+              ),
             ],
           ),
         ],
@@ -303,7 +342,8 @@ class _TripPanel extends StatelessWidget {
                           );
                           if (confirmed) {
                             await onAction(
-                                (a) => a.declineTrip(trip.id).then((_) {}));
+                              (a) => a.declineTrip(trip.id).then((_) {}),
+                            );
                           }
                         },
                   style: OutlinedButton.styleFrom(
@@ -319,16 +359,22 @@ class _TripPanel extends StatelessWidget {
                 child: FilledButton(
                   onPressed: actionInFlight
                       ? null
-                      : () => onAction((a) => a.startTrip(trip.id).then((_) {}),
-                          successMessage: 'Trip started — heading to dropoff.'),
+                      : () => onAction(
+                          (a) => a.startTrip(trip.id).then((_) {}),
+                          successMessage: 'Trip started — heading to dropoff.',
+                        ),
                   style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF3B82F6)),
+                    backgroundColor: const Color(0xFF3B82F6),
+                  ),
                   child: actionInFlight
                       ? const SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white))
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
                       : const Text('Start trip'),
                 ),
               ),
@@ -347,18 +393,23 @@ class _TripPanel extends StatelessWidget {
                           );
                           if (confirmed) {
                             await onAction(
-                                (a) => a.completeTrip(trip.id).then((_) {}),
-                                successMessage: 'Trip completed.');
+                              (a) => a.completeTrip(trip.id).then((_) {}),
+                              successMessage: 'Trip completed.',
+                            );
                           }
                         },
                   style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF22C55E)),
+                    backgroundColor: const Color(0xFF22C55E),
+                  ),
                   child: actionInFlight
                       ? const SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white))
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
                       : const Text('Complete trip'),
                 ),
               ),
@@ -375,22 +426,25 @@ class _TripPanel extends StatelessWidget {
         color: const Color(0xFF252538),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(text,
-          style: const TextStyle(color: Colors.white70, fontSize: 12)),
+      child: Text(
+        text,
+        style: const TextStyle(color: Colors.white70, fontSize: 12),
+      ),
     );
   }
 
-  Future<bool> _confirm(BuildContext context,
-      {required String title,
-      required String message,
-      required String confirmLabel}) async {
+  Future<bool> _confirm(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String confirmLabel,
+  }) async {
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A2E),
         title: Text(title, style: const TextStyle(color: Colors.white)),
-        content:
-            Text(message, style: const TextStyle(color: Colors.white70)),
+        content: Text(message, style: const TextStyle(color: Colors.white70)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -399,7 +453,8 @@ class _TripPanel extends StatelessWidget {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF3B82F6)),
+              backgroundColor: const Color(0xFF3B82F6),
+            ),
             child: Text(confirmLabel),
           ),
         ],
@@ -423,24 +478,24 @@ class _LocationError extends ConsumerWidget {
 
     final (icon, title, message, actionLabel) = switch (state) {
       LocationPermissionState.serviceDisabled => (
-          Icons.location_off_outlined,
-          'Location is turned off',
-          'Enable location services so the map can show your position.',
-          'Turn on location'
-        ),
+        Icons.location_off_outlined,
+        'Location is turned off',
+        'Enable location services so the map can show your position.',
+        'Turn on location',
+      ),
       LocationPermissionState.deniedForever => (
-          Icons.location_disabled_outlined,
-          'Location permission blocked',
-          'The permission was permanently denied. Enable it in the app '
-              'settings to use the map.',
-          'Open app settings'
-        ),
+        Icons.location_disabled_outlined,
+        'Location permission blocked',
+        'The permission was permanently denied. Enable it in the app '
+            'settings to use the map.',
+        'Open app settings',
+      ),
       _ => (
-          Icons.location_searching,
-          'Location permission needed',
-          'DriveOps needs your position to show the map and guide trips.',
-          'Grant permission'
-        ),
+        Icons.location_searching,
+        'Location permission needed',
+        'DriveOps needs your position to show the map and guide trips.',
+        'Grant permission',
+      ),
     };
 
     return Center(
@@ -451,16 +506,21 @@ class _LocationError extends ConsumerWidget {
           children: [
             Icon(icon, size: 56, color: const Color(0xFF3B82F6)),
             const SizedBox(height: 16),
-            Text(title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600)),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(height: 8),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white54, fontSize: 13)),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white54, fontSize: 13),
+            ),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: () async {
@@ -476,7 +536,8 @@ class _LocationError extends ConsumerWidget {
                 ref.invalidate(currentPositionProvider);
               },
               style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF3B82F6)),
+                backgroundColor: const Color(0xFF3B82F6),
+              ),
               child: Text(actionLabel),
             ),
           ],

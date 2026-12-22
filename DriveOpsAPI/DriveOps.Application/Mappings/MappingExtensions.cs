@@ -170,6 +170,7 @@ namespace DriveOps.Application.Mappings
             DropoffTime = trip.DropoffTime,
             EstimatedDistance = trip.EstimatedDistance,
             ActualDistance = trip.ActualDistance,
+            ActualDistanceSource = trip.ActualDistanceSource,
             EstimatedDuration = trip.EstimatedDuration,
             ActualDuration = trip.ActualDuration,
             EstimatedFare = trip.EstimatedFare,

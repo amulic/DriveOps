@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:driveops_mobile/services/exceptions.dart';
 import 'package:driveops_mobile/shared/dtos/requests/vehicle_requests.dart';
 import 'package:driveops_mobile/shared/models/vehicle.dart';
 import 'package:driveops_mobile/shared/providers/repository_providers.dart';
@@ -68,7 +69,12 @@ class _ReportDefectDialogState extends ConsumerState<ReportDefectDialog> {
         );
       }
     } catch (e) {
-      setState(() => _error = 'Failed to report defect: $e');
+      setState(
+        () => _error = userFacingErrorMessage(
+          e,
+          fallback: 'Failed to report defect. Please try again.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -89,8 +95,11 @@ class _ReportDefectDialogState extends ConsumerState<ReportDefectDialog> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.report_problem_outlined,
-                      color: Color(0xFFEF4444), size: 22),
+                  const Icon(
+                    Icons.report_problem_outlined,
+                    color: Color(0xFFEF4444),
+                    size: 22,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -109,50 +118,61 @@ class _ReportDefectDialogState extends ConsumerState<ReportDefectDialog> {
                 controller: _titleController,
                 style: const TextStyle(color: Colors.white),
                 decoration: _decoration('Title', 'e.g. Cracked windshield'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Title is required' : null,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Title is required'
+                    : null,
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _descriptionController,
                 style: const TextStyle(color: Colors.white),
                 decoration: _decoration(
-                    'Description', 'Describe the defect in detail...'),
+                  'Description',
+                  'Describe the defect in detail...',
+                ),
                 maxLines: 4,
                 validator: (v) => (v == null || v.trim().isEmpty)
                     ? 'Description is required'
                     : null,
               ),
               const SizedBox(height: 16),
-              const Text('Severity',
-                  style: TextStyle(color: Colors.white54, fontSize: 13)),
+              const Text(
+                'Severity',
+                style: TextStyle(color: Colors.white54, fontSize: 13),
+              ),
               const SizedBox(height: 8),
               DropdownButtonFormField<DefectSeverity>(
                 initialValue: _severity,
                 dropdownColor: const Color(0xFF252538),
                 decoration: _decoration(null, null),
                 items: DefectSeverity.values
-                    .map((s) =>
-                        DropdownMenuItem(value: s, child: Text(s.label)))
+                    .map(
+                      (s) => DropdownMenuItem(value: s, child: Text(s.label)),
+                    )
                     .toList(),
                 onChanged: (v) =>
                     setState(() => _severity = v ?? DefectSeverity.medium),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 16),
-                Text(_error!,
-                    style: const TextStyle(
-                        color: Color(0xFFEF4444), fontSize: 13)),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Color(0xFFEF4444),
+                    fontSize: 13,
+                  ),
+                ),
               ],
               const SizedBox(height: 24),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed:
-                        _isLoading ? null : () => Navigator.pop(context),
-                    child: const Text('Cancel',
-                        style: TextStyle(color: Colors.white54)),
+                    onPressed: _isLoading ? null : () => Navigator.pop(context),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(color: Colors.white54),
+                    ),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton(
@@ -166,7 +186,9 @@ class _ReportDefectDialogState extends ConsumerState<ReportDefectDialog> {
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
-                                color: Colors.white, strokeWidth: 2),
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
                           )
                         : const Text('Submit Report'),
                   ),
@@ -191,8 +213,7 @@ class _ReportDefectDialogState extends ConsumerState<ReportDefectDialog> {
         borderRadius: BorderRadius.circular(8),
         borderSide: BorderSide.none,
       ),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     );
   }
 }
